@@ -30,7 +30,7 @@ dependencies = [
 
 [[package]]
 name = "agent-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2159,7 +2159,7 @@ dependencies = [
 
 [[package]]
 name = "monster"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "agent-core",
  "anyhow",
