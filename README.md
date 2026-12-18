@@ -83,7 +83,7 @@ Three switches at the top:
 | **Think harder** | The model reasons before acting: better on tricky tasks, slower |
 | **Web** | Lets it search the web and read pages |
 
-Chats and undo history are saved per folder, and Monster reopens your last folder when it starts.
+Your chats are listed in the sidebar, newest first. Each chat remembers its folder, so opening an old one switches back to it. Undo history is kept per folder, and Monster reopens where you left off.
 
 ## Which model you get
 
