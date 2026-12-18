@@ -27,7 +27,7 @@
 
 <p align="center">
     <img src="docs/screenshots/picker.png" width="49%" alt="First launch: your computer's specs and the best model for it">
-    <img src="docs/screenshots/chat.png" width="49%" alt="A finished task: the plan, a web search, the applied edit and the answer">
+    <img src="docs/screenshots/chat.png" width="49%" alt="A finished task: a web search, the applied edit and the answer">
 </p>
 
 Monster is a desktop app for the kind of everyday work you'd hand to ChatGPT, done by a model running on your own machine:
@@ -35,7 +35,7 @@ Monster is a desktop app for the kind of everyday work you'd hand to ChatGPT, do
 - **Picks the right model for your computer.** It checks your chip, memory and disk, and recommends the best model that will actually run well, from a compact 3B on an 8 GB MacBook Air to a much stronger 35B on a 48 GB+ machine.
 - **Works on your files.** Fixes, summaries, renames and lookups across a folder you choose. It reads text, Word and PDF files.
 - **Looks things up on the web**, and writes what it finds into your notes.
-- **Shows its work.** You see the plan, every step, and a diff of every change before it's written. Everything can be undone.
+- **Shows its work.** You see every file it reads, every search, and a diff of every change before it's written. Everything can be undone.
 
 ## Download
 
@@ -73,7 +73,7 @@ Choose a folder (or let Monster create one in Downloads), then ask. For example:
 | *"Look up the latest Python release and add it to notes.md"* | Searches the web, reads the release page, edits your notes |
 | *"Delete old-draft.md"* | Moves it to the Trash (or Recycle Bin), after you approve |
 
-It makes a short **plan** (usually one step: local models are slow, so Monster avoids any call it doesn't need) and works through it. Every file change appears as a **diff you Apply or Reject**. **Undo** steps back through applied changes, even after a restart, but never over edits you've made yourself since.
+It answers directly, or uses its tools and then answers. Local models are slow, so Monster avoids every call it doesn't need: writing a file is one call, with no research or reading back. Every file change appears as a **diff you Apply or Reject**. **Undo** steps back through applied changes, even after a restart, but never over edits you've made yourself since.
 
 Three switches at the top:
 
@@ -115,7 +115,7 @@ Monster can only see the folder you choose (no `..`, no absolute paths, no symli
 UI (React, in a Tauri window): shows progress and asks for approvals. No file or network access of its own.
   │
 Rust core (crates/agent-core)
-  ├─ agent.rs      plan → each step in a fresh, small context → summary
+  ├─ agent.rs      one streaming conversation: answer, or call tools then answer
   ├─ tools.rs      list_dir · read_file · search_files · edit_file · write_file
   ├─ web.rs        web_search · fetch_page
   ├─ docs.rs       text from .docx and .pdf
@@ -126,7 +126,7 @@ Rust core (crates/agent-core)
   └─ engine.rs     runs llama-server as a separate process
 ```
 
-Small models lose track in long conversations, so each step gets its own short context: the task, the plan so far, notes from earlier steps and the current step. The app, not the model, caps tool calls, catches repeated errors, keeps prompts within the model's memory, and enforces the approval rules.
+Every request is one conversation with the tools always available, so the model can't end up unable to act. The system prompt and tool list are identical on every call and the newest message goes last, so llama.cpp's prompt cache skips re-reading everything before it. That matters on a laptop, where reading the prompt is most of the wait. The app, not the model, caps tool calls, catches repeated errors, trims old tool results to fit the model's memory, and enforces the approval rules.
 
 ## Building from source
 
@@ -160,7 +160,7 @@ cargo run --release -p agent-core --bin la-eval -- \
   --model  "$HOME/Library/Application Support/com.sarthakrastogi.monster/models/Nanbeige4.3-3B-Q4_K_M.gguf"
 ```
 
-So far Nanbeige4.3 3B passed all 4 file tasks it was run on. The web and search tasks haven't been scored on a real model yet.
+Nanbeige4.3 3B (Q4) has passed the haiku, delete, typo, add-to-list and find-a-fact tasks, writing the haiku and deleting the file in a single call each. The web and search tasks haven't been scored on a real model yet.
 
 ## Known limitations
 
