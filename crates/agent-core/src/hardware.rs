@@ -101,7 +101,7 @@ pub fn top_apps(n: usize) -> Vec<AppMemory> {
             continue;
         }
         let name = app_name(&p.name().to_string_lossy());
-        if name.is_empty() || name.starts_with("llama-server") || name.eq_ignore_ascii_case("local agent") {
+        if name.is_empty() || name.starts_with("llama-server") || name.eq_ignore_ascii_case("monster") {
             continue;
         }
         *by_app.entry(name).or_default() += p.memory();

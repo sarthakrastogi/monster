@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Local Agent",
+  "productName": "Monster",
   "version": "0.1.0",
-  "identifier": "dev.localagent.desktop",
+  "identifier": "com.sarthakrastogi.monster",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Local Agent",
+        "title": "Monster",
         "width": 1100,
         "height": 780,
         "minWidth": 720,

@@ -47,7 +47,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: v__VERSION__
-          releaseName: "Local Agent v__VERSION__"
+          releaseName: "Monster v__VERSION__"
           releaseBody: "Download the file for your computer below. See the README for how to open it the first time."
           releaseDraft: true
           args: ${{ matrix.args }}

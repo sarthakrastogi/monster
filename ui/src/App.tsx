@@ -46,7 +46,8 @@ function Setup({ status, onReady }: { status: Status; onReady: (s: Status) => vo
     return (
       <div className="center">
         <div className="card setup">
-          <h1>Local Agent</h1>
+          <img className="logo" src="/logo.svg" alt="" />
+        <h1>Monster</h1>
           <p>There's no prebuilt engine for this computer yet. Apple Silicon Macs and 64-bit Windows and Linux are supported.</p>
         </div>
       </div>
@@ -90,7 +91,8 @@ function Picker({ status, onReady }: { status: Status; onReady: (s: Status) => v
   return (
     <div className="center">
       <div className="card setup picker">
-        <h1>Local Agent</h1>
+        <img className="logo" src="/logo.svg" alt="" />
+        <h1>Monster</h1>
         <p className="muted">An assistant that runs entirely on this computer. First, pick the AI model it will use.</p>
 
         <div className="specs" aria-label="This computer">
@@ -217,7 +219,8 @@ function Loader({ status, onReady }: { status: Status; onReady: (s: Status) => v
   return (
     <div className="center">
       <div className="card setup">
-        <h1>Local Agent</h1>
+        <img className="logo" src="/logo.svg" alt="" />
+        <h1>Monster</h1>
         {status.engine_stopped && <p className="error">{status.engine_stopped}</p>}
         {mem && !working ? (
           <>

@@ -318,3 +318,4 @@ button.link:hover:not(:disabled) { background: none; text-decoration: underline;
 .apps li { display: flex; justify-content: space-between; padding: 6px 12px; border-radius: 12px; background: var(--glass-inner); border: 1px solid var(--glass-edge); }
 header button.model { width: auto; padding: 3px 12px; border-radius: 999px; flex-direction: row; white-space: nowrap; }
 @media (max-width: 640px) { .specs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.logo { width: 76px; height: 76px; margin: -6px auto 0; display: block; filter: drop-shadow(0 6px 14px rgba(20, 90, 50, 0.18)); }
