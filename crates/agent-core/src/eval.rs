@@ -19,12 +19,39 @@ pub struct Task {
     /// Turn on the web tools, backed by the task's `web/` folder.
     #[serde(default)]
     pub web: bool,
+    /// The model is slow, so wasted tool calls are failures too.
+    #[serde(default)]
+    pub max_tool_calls: Option<usize>,
+    /// Tools this task must not need (e.g. the web for writing a poem).
+    #[serde(default)]
+    pub forbidden_tools: Vec<String>,
+}
+
+/// Failures from how the task was done: too many tool calls, or tools it
+/// shouldn't have needed. `calls` is the tool names in order.
+pub fn check_tool_use(task: &Task, calls: &[String]) -> Vec<String> {
+    let mut failed = Vec::new();
+    if let Some(max) = task.max_tool_calls
+        && calls.len() > max
+    {
+        failed.push(format!("used {} tool calls, at most {max} needed: {}", calls.len(), calls.join(", ")));
+    }
+    for t in &task.forbidden_tools {
+        if calls.iter().any(|c| c == t) {
+            failed.push(format!("called {t}, which this task doesn't need"));
+        }
+    }
+    failed
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Check {
     Exists {
+        path: String,
+    },
+    /// The file is gone (deleted).
+    Missing {
         path: String,
     },
     Contains {
@@ -107,6 +134,7 @@ pub fn run_checks(checks: &[Check], before: &BTreeMap<String, Vec<u8>>, root: &P
     for c in checks {
         let ok = match c {
             Check::Exists { path } => root.join(path).is_file(),
+            Check::Missing { path } => !root.join(path).exists(),
             Check::Contains { path, text, ignore_case } => {
                 read(path).is_some_and(|s| fold(&s, *ignore_case).contains(&fold(text, *ignore_case)))
             }

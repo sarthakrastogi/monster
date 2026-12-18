@@ -1,0 +1,21 @@
+{
+  "prompt": "Write a haiku about autumn leaves into haiku.txt.",
+  "web": true,
+  "max_tool_calls": 1,
+  "forbidden_tools": [
+    "web_search",
+    "fetch_page",
+    "read_file",
+    "list_dir"
+  ],
+  "checks": [
+    {
+      "type": "exists",
+      "path": "haiku.txt"
+    },
+    {
+      "type": "unchanged",
+      "path": "notes.md"
+    }
+  ]
+}

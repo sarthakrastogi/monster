@@ -1,0 +1,2 @@
+# Notes
+- Buy stamps

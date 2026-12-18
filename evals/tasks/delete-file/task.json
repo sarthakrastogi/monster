@@ -1,0 +1,20 @@
+{
+  "prompt": "Delete old-draft.md.",
+  "max_tool_calls": 1,
+  "forbidden_tools": [
+    "list_dir",
+    "read_file",
+    "web_search",
+    "fetch_page"
+  ],
+  "checks": [
+    {
+      "type": "missing",
+      "path": "old-draft.md"
+    },
+    {
+      "type": "unchanged",
+      "path": "plan.md"
+    }
+  ]
+}

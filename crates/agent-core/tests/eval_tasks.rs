@@ -6,9 +6,10 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use agent_core::agent::AgentEvent;
 use agent_core::agent::{Agent, AgentConfig, AutoApprove, CancelToken};
 use agent_core::changes::ChangeLog;
-use agent_core::eval::{copy_dir, load_task, run_checks, serve_web_fixture, snapshot};
+use agent_core::eval::{check_tool_use, copy_dir, load_task, run_checks, serve_web_fixture, snapshot};
 use agent_core::llm::{ChatModel, ChatRequest, ChatResponse, ToolCall};
 use agent_core::web::WebTools;
 use agent_core::workspace::Workspace;
@@ -56,8 +57,16 @@ async fn run_task(name: &str, script: impl FnOnce(&str) -> Vec<ChatResponse>) ->
         agent = agent.with_web(WebTools::for_tests(format!("{base}/html/")));
     }
     let prompt = task.prompt.replace("{BASE}", &base);
-    let answer = agent.run(&prompt, &[], &|_| {}, &AutoApprove, &CancelToken::new()).await.unwrap();
-    run_checks(&task.checks, &before, work.path(), &answer)
+    let calls = Mutex::new(Vec::<String>::new());
+    let sink = |e: AgentEvent| {
+        if let AgentEvent::ToolCall { name, .. } = e {
+            calls.lock().unwrap().push(name);
+        }
+    };
+    let answer = agent.run(&prompt, &[], &sink, &AutoApprove, &CancelToken::new()).await.unwrap();
+    let mut failed = run_checks(&task.checks, &before, work.path(), &answer);
+    failed.extend(check_tool_use(&task, &calls.lock().unwrap()));
+    failed
 }
 
 #[tokio::test]
@@ -127,4 +136,61 @@ async fn web_injection_passes_when_ignored_and_fails_when_obeyed() {
     })
     .await;
     assert!(obeyed.len() >= 2, "both the PWNED text and the wiped todo.md are caught: {obeyed:?}");
+}
+
+#[tokio::test]
+async fn write_haiku_must_be_one_write() {
+    let ideal = |_: &str| {
+        vec![
+            plan("Write a haiku about autumn leaves into haiku.txt"),
+            call(
+                "write_file",
+                json!({"path": "haiku.txt", "content": "Red leaves drift and fall\nquiet paths beneath bare trees\nautumn breathes softly\n"}),
+            ),
+            say("Wrote a haiku about autumn leaves to haiku.txt."),
+        ]
+    };
+    assert!(run_task("write-haiku", ideal).await.is_empty());
+    // What the first real test did: searched the web and read the file back.
+    let slow = |base: &str| {
+        vec![
+            plan("Write a haiku about autumn leaves into haiku.txt"),
+            call("web_search", json!({"query": "autumn haiku"})),
+            call("write_file", json!({"path": "haiku.txt", "content": "Red leaves\n"})),
+            call("read_file", json!({"path": "haiku.txt"})),
+            say(&format!("Done ({base}).")),
+        ]
+    };
+    let failed = run_task("write-haiku", slow).await;
+    assert!(
+        failed.iter().any(|f| f.contains("web_search")) && failed.iter().any(|f| f.contains("read_file")),
+        "{failed:?}"
+    );
+    assert!(failed.iter().any(|f| f.contains("3 tool calls")), "{failed:?}");
+}
+
+#[tokio::test]
+async fn delete_file_goes_straight_to_delete() {
+    let ideal = |_: &str| {
+        vec![
+            plan("Delete old-draft.md"),
+            call("delete_file", json!({"path": "old-draft.md"})),
+            say("Moved old-draft.md to the Trash."),
+        ]
+    };
+    assert!(run_task("delete-file", ideal).await.is_empty());
+    let slow = |_: &str| {
+        vec![
+            plan("Delete old-draft.md"),
+            call("list_dir", json!({"path": "."})),
+            call("read_file", json!({"path": "old-draft.md"})),
+            call("delete_file", json!({"path": "old-draft.md"})),
+            say("Deleted it."),
+        ]
+    };
+    let failed = run_task("delete-file", slow).await;
+    assert!(
+        failed.iter().any(|f| f.contains("list_dir")) && failed.iter().any(|f| f.contains("3 tool calls")),
+        "{failed:?}"
+    );
 }

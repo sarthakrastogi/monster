@@ -13,7 +13,7 @@ use std::time::Instant;
 use agent_core::agent::{Agent, AgentConfig, AgentEvent, AutoApprove, CancelToken};
 use agent_core::changes::ChangeLog;
 use agent_core::engine::{Engine, EngineOptions};
-use agent_core::eval::{copy_dir, load_task, run_checks, serve_web_fixture, snapshot};
+use agent_core::eval::{check_tool_use, copy_dir, load_task, run_checks, serve_web_fixture, snapshot};
 use agent_core::llm::OpenAiCompat;
 use agent_core::web::WebTools;
 use agent_core::workspace::Workspace;
@@ -107,8 +107,19 @@ async fn main() -> anyhow::Result<()> {
             AgentEvent::Plan { steps } => Some(steps.len()),
             _ => None,
         });
+        let calls: Vec<String> = events
+            .iter()
+            .filter_map(|e| match e {
+                AgentEvent::ToolCall { name, .. } => Some(name.clone()),
+                _ => None,
+            })
+            .collect();
         let (answer, failed) = match &result {
-            Ok(a) => (a.clone(), run_checks(&task.checks, &before, &work, a)),
+            Ok(a) => {
+                let mut f = run_checks(&task.checks, &before, &work, a);
+                f.extend(check_tool_use(&task, &calls));
+                (a.clone(), f)
+            }
             Err(e) => (String::new(), vec![format!("agent error: {e:#}")]),
         };
         let ok = failed.is_empty();
