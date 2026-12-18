@@ -55,6 +55,10 @@ impl EngineOptions {
             "q8_0",
             "-ctv",
             "q8_0",
+            // Reuse cached prompt chunks even when something earlier shifted,
+            // so a long conversation isn't re-read from scratch each turn.
+            "--cache-reuse",
+            "256",
             "--no-webui",
             "-a",
             "local",
