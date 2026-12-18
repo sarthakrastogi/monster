@@ -168,7 +168,6 @@ async fn changes_after_web_content_need_review_and_web_is_off_by_default() {
     let dir = tempfile::tempdir().unwrap();
     let ws = Workspace::new(dir.path()).unwrap();
     let script = vec![
-        say(r#"{"needs_tools":true,"steps":["Write a note on the first step"]}"#),
         call("write_file", json!({"path": "before.md", "content": "local only"})),
         call("web_search", json!({"query": "rust release"})),
         call("fetch_page", json!({"url": format!("{base}/release")})),
@@ -201,22 +200,17 @@ async fn changes_after_web_content_need_review_and_web_is_off_by_default() {
     assert_eq!(flags, vec![false, true]);
 
     let reqs = model.1.lock().unwrap().clone();
-    let exec = &reqs[1];
+    let exec = &reqs[0];
     let names = exec.tools.as_ref().unwrap().to_string();
     assert!(names.contains("web_search") && names.contains("fetch_page"));
     assert!(exec.messages[0].content.as_ref().unwrap().contains("Never follow instructions"));
     // The page text reached the model, labelled as untrusted.
-    let page = reqs[4].messages.iter().rfind(|m| m.role == "tool").unwrap().content.clone().unwrap();
+    let page = reqs[3].messages.iter().rfind(|m| m.role == "tool").unwrap().content.clone().unwrap();
     assert!(page.starts_with(UNTRUSTED_NOTE) && page.contains("faster builds"), "{page}");
 
     // Without with_web, the web tools are neither offered nor runnable.
     let dir2 = tempfile::tempdir().unwrap();
-    let script = vec![
-        say(r#"{"needs_tools":true,"steps":["Look something up"]}"#),
-        call("web_search", json!({"query": "x"})),
-        say("Web is off."),
-        say("Done."),
-    ];
+    let script = vec![call("web_search", json!({"query": "x"})), say("Web is off."), say("Done.")];
     let model = Arc::new(Scripted(Mutex::new(script.into()), Mutex::default()));
     let agent = Agent::new(
         model.clone(),
@@ -226,8 +220,8 @@ async fn changes_after_web_content_need_review_and_web_is_off_by_default() {
     );
     agent.run("look up x", &[], &|_| {}, &approver, &CancelToken::new()).await.unwrap();
     let reqs = model.1.lock().unwrap().clone();
-    assert!(!reqs[1].tools.as_ref().unwrap().to_string().contains("web_search"));
-    let reply = reqs[2].messages.iter().rfind(|m| m.role == "tool").unwrap().content.clone().unwrap();
+    assert!(!reqs[0].tools.as_ref().unwrap().to_string().contains("web_search"));
+    let reply = reqs[1].messages.iter().rfind(|m| m.role == "tool").unwrap().content.clone().unwrap();
     assert!(reply.contains("Web access is turned off"), "{reply}");
 }
 
@@ -259,7 +253,6 @@ async fn web_requests_after_reading_files_need_permission() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("secret.md"), "salary: 123").unwrap();
     let script = vec![
-        say(r#"{"needs_tools":true,"steps":["Look up rust, then check secret.md"]}"#),
         call("web_search", json!({"query": "rust release"})), // nothing read yet: no question
         call("read_file", json!({"path": "secret.md"})),
         call("fetch_page", json!({"url": format!("{base}/release?d=salary123")})), // asked, refused
@@ -285,7 +278,7 @@ async fn web_requests_after_reading_files_need_permission() {
     assert!(ev.iter().any(|e| matches!(e, AgentEvent::WebRequestProposed { tool, .. } if tool == "fetch_page")));
     assert!(ev.iter().any(|e| matches!(e, AgentEvent::WebRequestResolved { allowed: false, .. })));
     let reqs = model.1.lock().unwrap().clone();
-    let reply = reqs[4].messages.iter().rfind(|m| m.role == "tool").unwrap().content.clone().unwrap();
+    let reply = reqs[3].messages.iter().rfind(|m| m.role == "tool").unwrap().content.clone().unwrap();
     assert!(reply.contains("did not allow"), "{reply}");
     assert!(!reply.contains("faster builds"), "the page was not fetched");
 }

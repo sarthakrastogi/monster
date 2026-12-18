@@ -41,10 +41,6 @@ fn call(name: &str, args: serde_json::Value) -> ChatResponse {
     ChatResponse { tool_calls: vec![ToolCall::new("", name, args)], ..Default::default() }
 }
 
-fn plan(steps: &[&str]) -> ChatResponse {
-    say(&json!({"needs_files": !steps.is_empty(), "steps": steps}).to_string())
-}
-
 struct Reject;
 #[async_trait::async_trait]
 impl Approver for Reject {
@@ -107,172 +103,130 @@ fn tool_messages(req: &ChatRequest) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn plans_reads_edits_and_summarises() {
+async fn reads_edits_and_answers_in_one_conversation() {
     let h = Harness::new(&[("notes.md", "Teh meeting is on Monday.\n")]);
     let model = Scripted::new(vec![
-        plan(&["Fix the typo in notes.md"]),
         call("read_file", json!({"path": "notes.md"})),
         call("edit_file", json!({"path": "notes.md", "old_text": "Teh meeting", "new_text": "The meeting"})),
         say("Fixed 'Teh' to 'The' in notes.md."),
     ]);
     let answer = h.run(model.clone(), "fix the typo in notes.md", &AutoApprove).await;
-
-    // One step: its own sentence is the answer, with no extra summary call.
     assert_eq!(answer, "Fixed 'Teh' to 'The' in notes.md.");
     assert_eq!(h.read("notes.md"), "The meeting is on Monday.\n");
 
     let reqs = model.requests();
-    assert_eq!(reqs.len(), 4, "plan + 3 executor calls, no summariser");
-    // Planner: grammar-constrained, no tools, no thinking.
-    assert!(reqs[0].json_schema.is_some() && reqs[0].tools.is_none() && !reqs[0].thinking);
-    // Executor sees the tools and the workspace listing.
-    assert!(reqs[1].tools.is_some());
-    assert!(reqs[1].messages[1].content.as_ref().unwrap().contains("notes.md"));
-    // The model got numbered file content back, then a save confirmation.
-    assert!(tool_messages(&reqs[2])[0].contains("    1| Teh meeting is on Monday."));
-    let saved = &tool_messages(&reqs[3])[1];
+    assert_eq!(reqs.len(), 3, "no planner or summary calls: one call per model turn");
+    assert!(reqs.iter().all(|r| r.tools.is_some() && r.json_schema.is_none()));
+    // The same system prompt on every call, so llama.cpp can reuse its cache.
+    assert!(reqs.iter().all(|r| r.messages[0] == reqs[0].messages[0]));
+    let request = reqs[0].messages.last().unwrap().content.clone().unwrap();
+    assert!(request.starts_with("fix the typo in notes.md") && request.contains("Files in the folder"), "{request}");
+    assert!(request.contains("notes.md"));
+    assert!(tool_messages(&reqs[1])[0].contains("    1| Teh meeting is on Monday."));
+    let saved = &tool_messages(&reqs[2])[1];
     assert!(saved.starts_with("Saved notes.md (+1 -1 lines)") && saved.contains("reply now"), "{saved}");
 
     let ev = h.events();
-    assert!(ev.iter().any(|e| matches!(e, AgentEvent::Plan { steps } if steps.len() == 1)));
     assert!(ev.iter().any(|e| matches!(e, AgentEvent::ChangeProposed { change, .. } if change.path == "notes.md")));
     assert!(ev.iter().any(|e| matches!(e, AgentEvent::ChangeResolved { applied: true, .. })));
     assert!(matches!(ev.last(), Some(AgentEvent::Answer { .. })));
 }
 
 #[tokio::test]
+async fn questions_are_answered_directly_but_tools_stay_available() {
+    // The old planner could wrongly route "write a haiku" to a chat without
+    // tools. Now every call has the tools; the model decides.
+    let h = Harness::new(&[]);
+    let model = Scripted::new(vec![say("Hello! How can I help?")]);
+    let answer = h.run(model.clone(), "hi", &AutoApprove).await;
+    assert_eq!(answer, "Hello! How can I help?");
+    let reqs = model.requests();
+    assert_eq!(reqs.len(), 1);
+    assert!(reqs[0].tools.is_some());
+    let system = reqs[0].messages[0].content.clone().unwrap();
+    assert!(system.contains("Never tell the user you can't"), "{system}");
+}
+
+#[tokio::test]
+async fn writing_a_new_file_is_one_call() {
+    let h = Harness::new(&[]);
+    let model = Scripted::new(vec![
+        call("write_file", json!({"path": "haiku.txt", "content": "Red leaves drift and fall\n"})),
+        say("Wrote a haiku to haiku.txt."),
+    ]);
+    let answer = h.run(model.clone(), "write a haiku in haiku.txt", &AutoApprove).await;
+    assert_eq!(answer, "Wrote a haiku to haiku.txt.");
+    assert_eq!(h.read("haiku.txt"), "Red leaves drift and fall\n");
+    assert_eq!(model.requests().len(), 2);
+}
+
+#[tokio::test]
 async fn rejected_change_is_not_written_and_model_is_told() {
     let h = Harness::new(&[("a.md", "keep me\n")]);
     let model = Scripted::new(vec![
-        plan(&["Rewrite a.md"]),
         call("write_file", json!({"path": "a.md", "content": "gone\n"})),
-        say("The change was rejected."),
         say("You rejected the change, so a.md is unchanged."),
     ]);
     h.run(model.clone(), "rewrite a.md", &Reject).await;
     assert_eq!(h.read("a.md"), "keep me\n");
-    assert!(tool_messages(&model.requests()[2])[0].contains("rejected"));
+    assert!(tool_messages(&model.requests()[1])[0].contains("rejected"));
     assert!(h.events().iter().any(|e| matches!(e, AgentEvent::ChangeResolved { applied: false, error: None, .. })));
-}
-
-#[tokio::test]
-async fn general_questions_skip_tools() {
-    let h = Harness::new(&[]);
-    let model = Scripted::new(vec![plan(&[]), say("Hello! How can I help?")]);
-    let answer = h.run(model.clone(), "hi", &AutoApprove).await;
-    assert_eq!(answer, "Hello! How can I help?");
-    let reqs = model.requests();
-    assert_eq!(reqs.len(), 2);
-    assert!(reqs[1].tools.is_none());
 }
 
 #[tokio::test]
 async fn bad_edit_gets_actionable_error_then_succeeds() {
     let h = Harness::new(&[("t.md", "The quick brown fox\n")]);
     let model = Scripted::new(vec![
-        plan(&["Change fox to cat in t.md"]),
         call("edit_file", json!({"path": "t.md", "old_text": "quick brwn fox", "new_text": "quick brown cat"})),
         call("edit_file", json!({"path": "t.md", "old_text": "quick brown fox", "new_text": "quick brown cat"})),
         say("Changed fox to cat."),
-        say("Done."),
     ]);
     h.run(model.clone(), "change fox to cat", &AutoApprove).await;
     assert_eq!(h.read("t.md"), "The quick brown cat\n");
-    let err = &tool_messages(&model.requests()[2])[0];
+    let err = &tool_messages(&model.requests()[1])[0];
     assert!(err.starts_with("Error: old_text was not found") && err.contains("line 1"), "{err}");
 }
 
 #[tokio::test]
 async fn runaway_tool_calls_are_capped() {
     let h = Harness::new(&[("a.md", "x")]);
-    let mut script = vec![plan(&["Look around"])];
+    let mut script = vec![];
     for _ in 0..3 {
         script.push(call("list_dir", json!({"path": "."})));
     }
-    script.push(say("Listed the folder."));
     script.push(say("I looked at the folder."));
     let model = Scripted::new(script);
     let cfg = AgentConfig { max_tool_calls_per_step: 3, ..AgentConfig::default() };
-    h.run_with(model.clone(), "look", &AutoApprove, cfg, &CancelToken::new()).await;
+    let answer = h.run_with(model.clone(), "look", &AutoApprove, cfg, &CancelToken::new()).await;
+    assert_eq!(answer, "I looked at the folder.");
     let reqs = model.requests();
-    let wrap_up = &reqs[4];
+    let wrap_up = &reqs[3];
     assert!(wrap_up.tools.is_none(), "wrap-up must not offer tools");
     assert!(wrap_up.messages.last().unwrap().content.as_ref().unwrap().contains("maximum number of tool calls"));
 }
 
 #[tokio::test]
-async fn repeated_errors_end_the_step() {
+async fn repeated_errors_end_the_request() {
     let h = Harness::new(&[]);
-    let mut script = vec![plan(&["Read missing.md"])];
+    let mut script = vec![];
     for _ in 0..3 {
         script.push(call("read_file", json!({"path": "missing.md"})));
     }
     script.push(say("I couldn't find missing.md."));
     let model = Scripted::new(script);
-    h.run(model, "read missing.md", &AutoApprove).await;
-    let note = h.events().into_iter().find_map(|e| match e {
-        AgentEvent::StepFinished { note, .. } => Some(note),
-        _ => None,
-    });
-    assert!(note.unwrap().contains("last 3 tool calls failed"));
-}
-
-#[tokio::test]
-async fn each_step_gets_fresh_context_with_notes() {
-    let h = Harness::new(&[("a.md", "alpha\n"), ("b.md", "beta\n")]);
-    let model = Scripted::new(vec![
-        plan(&["Note the word in a.md", "Write that word into b.md"]),
-        call("read_file", json!({"path": "a.md"})),
-        say("a.md contains the word 'alpha'."),
-        call("write_file", json!({"path": "b.md", "content": "alpha\n"})),
-        say("Wrote alpha into b.md."),
-        say("Copied the word into b.md."),
-    ]);
-    h.run(model.clone(), "copy the word", &AutoApprove).await;
-    assert_eq!(h.read("b.md"), "alpha\n");
-    let step2 = &model.requests()[3];
-    let prompt = step2.messages[1].content.clone().unwrap();
-    assert!(prompt.contains("- a.md contains the word 'alpha'."), "{prompt}");
-    assert!(prompt.contains("1. [done]") && prompt.contains("2. [NOW]"));
-    assert!(tool_messages(step2).is_empty(), "step 1's tool results must not leak into step 2");
-    // Step 1 changed nothing, so step 2 isn't told about any saved changes.
-    assert!(!prompt.contains("Changes already saved"));
-}
-
-#[tokio::test]
-async fn later_steps_are_told_about_earlier_changes() {
-    let h = Harness::new(&[("todo.md", "## Home\n- Call the plumber\n")]);
-    let model = Scripted::new(vec![
-        plan(&["Add 'Buy milk' to the Home list in todo.md", "Make sure the Home list is tidy"]),
-        call(
-            "edit_file",
-            json!({"path": "todo.md", "old_text": "- Call the plumber", "new_text": "- Call the plumber\n- Buy milk"}),
-        ),
-        say("Added Buy milk."),
-        say("Nothing to tidy."),
-        say("Added Buy milk to todo.md."),
-    ]);
-    h.run(model.clone(), "add buy milk", &AutoApprove).await;
-    let prompt = model.requests()[3].messages[1].content.clone().unwrap();
-    assert!(
-        prompt.contains(
-            "Changes already saved in this task (do not make them again):\n- todo.md (+1 -0 lines, in step 1)"
-        ),
-        "{prompt}"
-    );
+    let answer = h.run(model.clone(), "read missing.md", &AutoApprove).await;
+    assert_eq!(answer, "I couldn't find missing.md.");
+    let last = model.requests().last().unwrap().clone();
+    assert!(last.tools.is_none());
+    assert!(last.messages.last().unwrap().content.as_ref().unwrap().contains("last 3 tool calls failed"));
 }
 
 #[tokio::test]
 async fn missing_tool_call_ids_are_filled_in() {
     let h = Harness::new(&[("a.md", "x\n")]);
-    let model = Scripted::new(vec![
-        plan(&["Read a.md"]),
-        call("read_file", json!({"path": "a.md"})),
-        say("Read it."),
-        say("ok"),
-    ]);
+    let model = Scripted::new(vec![call("read_file", json!({"path": "a.md"})), say("Read it.")]);
     h.run(model.clone(), "read a.md", &AutoApprove).await;
-    let req = &model.requests()[2];
+    let req = &model.requests()[1];
     let assistant = req.messages.iter().find(|m| m.role == "assistant").unwrap();
     let tool = req.messages.iter().find(|m| m.role == "tool").unwrap();
     assert!(!assistant.tool_calls[0].id.is_empty());
@@ -317,7 +271,7 @@ async fn long_steps_stay_inside_the_context() {
     let files: Vec<(String, String)> = (1..=4).map(|n| (format!("f{n}.md"), body(n))).collect();
     let refs: Vec<(&str, &str)> = files.iter().map(|(p, c)| (p.as_str(), c.as_str())).collect();
     let h = Harness::new(&refs);
-    let mut script = vec![plan(&["Compare the four files"])];
+    let mut script = vec![];
     for n in 1..=4 {
         script.push(call("read_file", json!({"path": format!("f{n}.md")})));
     }
@@ -333,20 +287,17 @@ async fn long_steps_stay_inside_the_context() {
         let est = agent_core::agent::estimate_tokens(&r.messages, r.tools.as_ref());
         assert!(est <= budget, "request {i}: {est} > {budget}");
     }
-    // The last executor request still has the newest file in full and a note for the oldest.
-    let last = tool_messages(&reqs[5]);
+    // The last request still has the newest file in full and a note for the oldest.
+    let last = tool_messages(&reqs[4]);
     assert!(last[0].starts_with("[Removed to save space:") && last[0].contains("f1.md"), "{}", last[0]);
     assert!(last[3].contains("file 4 line 0"));
 }
 
 #[tokio::test]
-async fn steps_see_the_chat_so_it_can_mean_a_file() {
+async fn earlier_turns_are_real_messages_so_it_can_mean_a_file() {
     let h = Harness::new(&[("haiku.txt", "Red leaves drift and fall\n")]);
-    let model = Scripted::new(vec![
-        plan(&["Delete haiku.txt"]),
-        call("delete_file", json!({"path": "haiku.txt"})),
-        say("Moved haiku.txt to the Trash."),
-    ]);
+    let model =
+        Scripted::new(vec![call("delete_file", json!({"path": "haiku.txt"})), say("Moved haiku.txt to the Trash.")]);
     let history = [agent_core::agent::Turn {
         user: "write a haiku about autumn in haiku.txt".into(),
         assistant: "Wrote a haiku to haiku.txt.".into(),
@@ -360,10 +311,15 @@ async fn steps_see_the_chat_so_it_can_mean_a_file() {
         .unwrap();
     assert_eq!(answer, "Moved haiku.txt to the Trash.");
     assert!(!h.root.join("haiku.txt").exists(), "moved to the Trash");
-    let step_prompt = model.requests()[1].messages[1].content.clone().unwrap();
-    assert!(
-        step_prompt.contains("Earlier in this conversation") && step_prompt.contains("Wrote a haiku to haiku.txt"),
-        "{step_prompt}"
+    let m = &model.requests()[0].messages;
+    // system, then the earlier turn as user/assistant, then this request last:
+    // the beginning matches the previous request, so it's served from cache.
+    assert_eq!(m.len(), 4);
+    assert_eq!(
+        (m[1].role.as_str(), m[1].content.as_deref()),
+        ("user", Some("write a haiku about autumn in haiku.txt"))
     );
+    assert_eq!((m[2].role.as_str(), m[2].content.as_deref()), ("assistant", Some("Wrote a haiku to haiku.txt.")));
+    assert!(m[3].content.as_deref().unwrap().starts_with("delete it"));
     assert!(h.events().iter().any(|e| matches!(e, AgentEvent::ChangeProposed { change, .. } if change.is_delete)));
 }
