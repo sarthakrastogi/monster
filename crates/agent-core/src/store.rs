@@ -164,6 +164,7 @@ mod tests {
 
         let mut log = ChangeLog::new();
         let c = ProposedChange {
+            delete: false,
             id: log.next_id(),
             path: "notes.md".into(),
             abs: file.clone(),

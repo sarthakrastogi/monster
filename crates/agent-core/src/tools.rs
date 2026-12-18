@@ -103,12 +103,19 @@ fn file_tool_specs() -> Value {
                 "path": {"type": "string"},
                 "content": {"type": "string"}
             }, "required": ["path", "content"]}
+        }},
+        {"type": "function", "function": {
+            "name": "delete_file",
+            "description": "Delete a file by moving it to the Trash. The user approves it first and can undo it.",
+            "parameters": {"type": "object", "properties": {
+                "path": {"type": "string"}
+            }, "required": ["path"]}
         }}
     ])
 }
 
 pub fn is_write_tool(name: &str) -> bool {
-    matches!(name, "edit_file" | "write_file")
+    matches!(name, "edit_file" | "write_file" | "delete_file")
 }
 
 /// Run a tool call. `arguments` is the raw JSON string from the model.
@@ -121,6 +128,7 @@ pub fn run_tool(name: &str, arguments: &str, ws: &Workspace, log: &mut ChangeLog
         "search_files" => search_files(parse(args)?, ws).map(ToolOutcome::Text),
         "edit_file" => edit_file(parse(args)?, ws, log).map(ToolOutcome::Change),
         "write_file" => write_file(parse(args)?, ws, log).map(ToolOutcome::Change),
+        "delete_file" => delete_file(parse(args)?, ws, log).map(ToolOutcome::Change),
         other => Err(ToolError::new(format!("There is no tool called '{other}'."))),
     }
 }
@@ -395,7 +403,7 @@ fn edit_file(a: EditArgs, ws: &Workspace, log: &mut ChangeLog) -> Result<Propose
     after.push_str(&text[..start]);
     after.push_str(&strip_line_numbers(&a.new_text));
     after.push_str(&text[end..]);
-    Ok(ProposedChange { id: log.next_id(), path: shown, abs: path, before: Some(text), after })
+    Ok(ProposedChange { id: log.next_id(), path: shown, abs: path, before: Some(text), after, delete: false })
 }
 
 /// Small models often paste the `   12| ` prefixes from read_file output.
@@ -517,7 +525,36 @@ fn write_file(a: WriteArgs, ws: &Workspace, log: &mut ChangeLog) -> Result<Propo
     if before.as_deref() == Some(a.content.as_str()) {
         return Err(ToolError::new(format!("{shown} already has exactly this content.")));
     }
-    Ok(ProposedChange { id: log.next_id(), path: shown, abs: path, before, after: a.content })
+    Ok(ProposedChange { id: log.next_id(), path: shown, abs: path, before, after: a.content, delete: false })
+}
+
+#[derive(Deserialize)]
+struct DeleteArgs {
+    path: String,
+}
+
+fn delete_file(a: DeleteArgs, ws: &Workspace, log: &mut ChangeLog) -> Result<ProposedChange, ToolError> {
+    let path = ws.resolve(&a.path)?;
+    let shown = ws.display(&path);
+    if path.is_dir() {
+        return Err(ToolError::new(format!("'{shown}' is a folder; only files can be deleted.")));
+    }
+    if !path.exists() {
+        return Err(ToolError::new(format!("'{shown}' doesn't exist, so there is nothing to delete.")));
+    }
+    // Undo restores the old content, so only text files (whose content we can keep) are deletable.
+    let before = read_if_exists(&path)
+        .ok()
+        .flatten()
+        .ok_or_else(|| ToolError::new(format!("'{shown}' isn't a text file; only text files can be deleted here.")))?;
+    Ok(ProposedChange {
+        id: log.next_id(),
+        path: shown,
+        abs: path,
+        before: Some(before),
+        after: String::new(),
+        delete: true,
+    })
 }
 
 #[cfg(test)]
@@ -581,8 +618,8 @@ mod tests {
         assert!(e.message.contains("outside the workspace"));
         let e = run_tool("read_file", "{not json", &ws, &mut log).unwrap_err();
         assert!(e.message.contains("not valid JSON"));
-        let e = run_tool("delete_file", "{}", &ws, &mut log).unwrap_err();
-        assert!(e.message.contains("no tool called 'delete_file'"));
+        let e = run_tool("format_disk", "{}", &ws, &mut log).unwrap_err();
+        assert!(e.message.contains("no tool called 'format_disk'"));
     }
 
     #[test]
@@ -628,6 +665,22 @@ mod tests {
         let e = run_tool("write_file", r#"{"path":"new.pdf","content":"x"}"#, &ws, &mut log).unwrap_err();
         assert!(e.message.contains("new .md or .txt"), "{}", e.message);
         assert!(!d.path().join("new.pdf").exists());
+    }
+
+    #[test]
+    fn delete_is_a_change_that_can_be_undone() {
+        let (d, ws, mut log) = setup(&[("old.md", "draft\n")]);
+        let c = change(run_tool("delete_file", r#"{"path":"old.md"}"#, &ws, &mut log));
+        assert!(c.delete && c.view().is_delete && c.view().removed == 1);
+        assert!(d.path().join("old.md").exists(), "nothing happens before approval");
+        log.apply(&c).unwrap();
+        assert!(!d.path().join("old.md").exists());
+        log.undo_last().unwrap();
+        assert_eq!(std::fs::read_to_string(d.path().join("old.md")).unwrap(), "draft\n");
+        let e = run_tool("delete_file", r#"{"path":"missing.md"}"#, &ws, &mut log).unwrap_err();
+        assert!(e.message.contains("doesn't exist"));
+        assert!(run_tool("delete_file", r#"{"path":"."}"#, &ws, &mut log).is_err());
+        assert!(run_tool("delete_file", r#"{"path":"../x"}"#, &ws, &mut log).is_err());
     }
 
     #[test]

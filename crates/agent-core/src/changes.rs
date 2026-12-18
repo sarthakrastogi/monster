@@ -15,6 +15,8 @@ pub struct ProposedChange {
     /// File content when the change was proposed; `None` = new file.
     pub before: Option<String>,
     pub after: String,
+    /// Move the file to the Trash instead of writing `after` (which is then empty).
+    pub delete: bool,
 }
 
 /// What the UI shows for a change.
@@ -23,6 +25,7 @@ pub struct ChangeView {
     pub id: u64,
     pub path: String,
     pub is_new_file: bool,
+    pub is_delete: bool,
     pub diff: String,
     pub added: usize,
     pub removed: usize,
@@ -46,6 +49,7 @@ impl ProposedChange {
             id: self.id,
             path: self.path.clone(),
             is_new_file: self.before.is_none(),
+            is_delete: self.delete,
             diff: unified,
             added,
             removed,
@@ -59,6 +63,8 @@ struct Applied {
     abs: PathBuf,
     before: Option<String>,
     after: String,
+    #[serde(default)]
+    delete: bool,
 }
 
 /// Applied changes, newest last. Saved per workspace so undo survives a restart.
@@ -93,15 +99,23 @@ impl ChangeLog {
             "{} changed on disk since this edit was proposed; not applying it",
             change.path
         );
-        if let Some(parent) = change.abs.parent() {
-            std::fs::create_dir_all(parent)?;
+        if change.delete {
+            // The Trash / Recycle Bin, not a permanent delete: the user can
+            // always get it back from Finder or Explorer, even without undo.
+            trash::delete(&change.abs)
+                .map_err(|e| anyhow::anyhow!("couldn't move {} to the Trash: {e}", change.path))?;
+        } else {
+            if let Some(parent) = change.abs.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(&change.abs, &change.after)?;
         }
-        std::fs::write(&change.abs, &change.after)?;
         self.applied.push(Applied {
             path: change.path.clone(),
             abs: change.abs.clone(),
             before: change.before.clone(),
             after: change.after.clone(),
+            delete: change.delete,
         });
         Ok(())
     }
@@ -111,11 +125,8 @@ impl ChangeLog {
     pub fn undo_last(&mut self) -> anyhow::Result<Option<String>> {
         let Some(last) = self.applied.last() else { return Ok(None) };
         let current = read_if_exists(&last.abs)?;
-        anyhow::ensure!(
-            current.as_deref() == Some(last.after.as_str()),
-            "{} was modified after the agent's change; undo it by hand",
-            last.path
-        );
+        let untouched = if last.delete { current.is_none() } else { current.as_deref() == Some(last.after.as_str()) };
+        anyhow::ensure!(untouched, "{} was modified after the agent's change; undo it by hand", last.path);
         match &last.before {
             Some(content) => std::fs::write(&last.abs, content)?,
             None => std::fs::remove_file(&last.abs)?,
@@ -143,6 +154,7 @@ mod tests {
 
     fn change(dir: &std::path::Path, name: &str, before: Option<&str>, after: &str, id: u64) -> ProposedChange {
         ProposedChange {
+            delete: false,
             id,
             path: name.into(),
             abs: dir.join(name),
