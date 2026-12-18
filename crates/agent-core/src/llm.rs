@@ -95,8 +95,9 @@ pub type OnText<'a> = &'a (dyn Fn(&str) + Send + Sync);
 pub trait ChatModel: Send + Sync {
     async fn chat(&self, req: ChatRequest) -> anyhow::Result<ChatResponse>;
 
-    /// Like [`chat`](Self::chat), but reports the reply as it is written.
-    /// Used for replies without tools. The default doesn't stream.
+    /// Like [`chat`](Self::chat), but reports the visible text as it is
+    /// written. Tool calls are collected and returned at the end. The default
+    /// doesn't stream.
     async fn chat_stream(&self, req: ChatRequest, on_text: OnText<'_>) -> anyhow::Result<ChatResponse> {
         let _ = on_text;
         self.chat(req).await
@@ -108,6 +109,8 @@ pub trait ChatModel: Send + Sync {
 pub struct StreamAcc {
     content: String,
     tokens: u32,
+    /// Tool calls arrive in pieces: an id and name first, then argument chunks.
+    calls: Vec<ToolCall>,
     pub done: bool,
 }
 
@@ -130,6 +133,28 @@ impl StreamAcc {
         if let Some(n) = v.pointer("/usage/completion_tokens").and_then(Value::as_u64) {
             self.tokens = n as u32;
         }
+        if let Some(parts) = v.pointer("/choices/0/delta/tool_calls").and_then(Value::as_array) {
+            for part in parts {
+                let i = part
+                    .get("index")
+                    .and_then(Value::as_u64)
+                    .map_or(self.calls.len().saturating_sub(1), |i| i as usize);
+                while self.calls.len() <= i {
+                    self.calls.push(ToolCall::new("", "", Value::Null));
+                    self.calls.last_mut().expect("just pushed").function.arguments.clear();
+                }
+                let c = &mut self.calls[i];
+                if let Some(id) = part.get("id").and_then(Value::as_str) {
+                    c.id = id.to_string();
+                }
+                if let Some(n) = part.pointer("/function/name").and_then(Value::as_str) {
+                    c.function.name.push_str(n);
+                }
+                if let Some(a) = part.pointer("/function/arguments").and_then(Value::as_str) {
+                    c.function.arguments.push_str(a);
+                }
+            }
+        }
         match v.pointer("/choices/0/delta/content").and_then(Value::as_str) {
             Some(d) if !d.is_empty() => {
                 self.content.push_str(d);
@@ -144,7 +169,9 @@ impl StreamAcc {
     }
 
     pub fn finish(self) -> ChatResponse {
-        ChatResponse { content: self.visible(), tool_calls: vec![], completion_tokens: self.tokens }
+        let content = self.visible();
+        let tool_calls = self.calls.into_iter().filter(|c| !c.function.name.is_empty()).collect();
+        ChatResponse { content, tool_calls, completion_tokens: self.tokens }
     }
 }
 
@@ -338,6 +365,28 @@ mod tests {
         assert!(
             bad.feed(r#"data: {"error":{"message":"context full"}}"#).unwrap_err().to_string().contains("context full")
         );
+    }
+
+    #[test]
+    fn stream_collects_tool_calls_sent_in_pieces() {
+        // The shape llama-server streams: id + name first, then argument chunks.
+        let mut acc = StreamAcc::default();
+        let tc = |v: Value| format!("data: {}", json!({"choices": [{"delta": {"tool_calls": [v]}}]}));
+        acc.feed(&format!("data: {}", json!({"choices": [{"delta": {"content": "I'll write it."}}]}))).unwrap();
+        acc.feed(&tc(
+            json!({"index": 0, "id": "c1", "type": "function", "function": {"name": "write_file", "arguments": ""}}),
+        ))
+        .unwrap();
+        acc.feed(&tc(json!({"index": 0, "function": {"arguments": "{\"path\":\"h"}}))).unwrap();
+        acc.feed(&tc(json!({"index": 0, "function": {"arguments": "aiku.txt\"}"}}))).unwrap();
+        acc.feed(&tc(json!({"index": 1, "id": "c2", "function": {"name": "read_file", "arguments": "{}"}}))).unwrap();
+        acc.feed("data: [DONE]").unwrap();
+        let r = acc.finish();
+        assert_eq!(r.content, "I'll write it.");
+        assert_eq!(r.tool_calls.len(), 2);
+        assert_eq!((r.tool_calls[0].id.as_str(), r.tool_calls[0].function.name.as_str()), ("c1", "write_file"));
+        assert_eq!(r.tool_calls[0].function.arguments, r#"{"path":"haiku.txt"}"#);
+        assert_eq!(r.tool_calls[1].function.name, "read_file");
     }
 
     #[test]
