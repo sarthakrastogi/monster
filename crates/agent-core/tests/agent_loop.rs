@@ -114,15 +114,15 @@ async fn plans_reads_edits_and_summarises() {
         call("read_file", json!({"path": "notes.md"})),
         call("edit_file", json!({"path": "notes.md", "old_text": "Teh meeting", "new_text": "The meeting"})),
         say("Fixed 'Teh' to 'The' in notes.md."),
-        say("I fixed the typo in notes.md."),
     ]);
     let answer = h.run(model.clone(), "fix the typo in notes.md", &AutoApprove).await;
 
-    assert_eq!(answer, "I fixed the typo in notes.md.");
+    // One step: its own sentence is the answer, with no extra summary call.
+    assert_eq!(answer, "Fixed 'Teh' to 'The' in notes.md.");
     assert_eq!(h.read("notes.md"), "The meeting is on Monday.\n");
 
     let reqs = model.requests();
-    assert_eq!(reqs.len(), 5);
+    assert_eq!(reqs.len(), 4, "plan + 3 executor calls, no summariser");
     // Planner: grammar-constrained, no tools, no thinking.
     assert!(reqs[0].json_schema.is_some() && reqs[0].tools.is_none() && !reqs[0].thinking);
     // Executor sees the tools and the workspace listing.
@@ -130,9 +130,8 @@ async fn plans_reads_edits_and_summarises() {
     assert!(reqs[1].messages[1].content.as_ref().unwrap().contains("notes.md"));
     // The model got numbered file content back, then a save confirmation.
     assert!(tool_messages(&reqs[2])[0].contains("    1| Teh meeting is on Monday."));
-    assert!(tool_messages(&reqs[3])[1].starts_with("Saved notes.md (+1 -1 lines)"));
-    // Summariser is told which files changed.
-    assert!(reqs[4].messages[1].content.as_ref().unwrap().contains("Files changed: notes.md (+1 -1 lines, in step 1)"));
+    let saved = &tool_messages(&reqs[3])[1];
+    assert!(saved.starts_with("Saved notes.md (+1 -1 lines)") && saved.contains("reply now"), "{saved}");
 
     let ev = h.events();
     assert!(ev.iter().any(|e| matches!(e, AgentEvent::Plan { steps } if steps.len() == 1)));
@@ -322,7 +321,6 @@ async fn long_steps_stay_inside_the_context() {
     for n in 1..=4 {
         script.push(call("read_file", json!({"path": format!("f{n}.md")})));
     }
-    script.push(say("All four files list numbered lines."));
     script.push(say("They are similar."));
     let model = Scripted::new(script);
     let cfg = AgentConfig { context_tokens: 6_000, max_tokens: 1_000, ..AgentConfig::default() };
@@ -339,4 +337,33 @@ async fn long_steps_stay_inside_the_context() {
     let last = tool_messages(&reqs[5]);
     assert!(last[0].starts_with("[Removed to save space:") && last[0].contains("f1.md"), "{}", last[0]);
     assert!(last[3].contains("file 4 line 0"));
+}
+
+#[tokio::test]
+async fn steps_see_the_chat_so_it_can_mean_a_file() {
+    let h = Harness::new(&[("haiku.txt", "Red leaves drift and fall\n")]);
+    let model = Scripted::new(vec![
+        plan(&["Delete haiku.txt"]),
+        call("delete_file", json!({"path": "haiku.txt"})),
+        say("Moved haiku.txt to the Trash."),
+    ]);
+    let history = [agent_core::agent::Turn {
+        user: "write a haiku about autumn in haiku.txt".into(),
+        assistant: "Wrote a haiku to haiku.txt.".into(),
+    }];
+    let events = h.events.clone();
+    let sink = move |e: AgentEvent| events.lock().unwrap().push(e);
+    let answer = h
+        .agent(model.clone(), AgentConfig::default())
+        .run("delete it", &history, &sink, &AutoApprove, &CancelToken::new())
+        .await
+        .unwrap();
+    assert_eq!(answer, "Moved haiku.txt to the Trash.");
+    assert!(!h.root.join("haiku.txt").exists(), "moved to the Trash");
+    let step_prompt = model.requests()[1].messages[1].content.clone().unwrap();
+    assert!(
+        step_prompt.contains("Earlier in this conversation") && step_prompt.contains("Wrote a haiku to haiku.txt"),
+        "{step_prompt}"
+    );
+    assert!(h.events().iter().any(|e| matches!(e, AgentEvent::ChangeProposed { change, .. } if change.is_delete)));
 }
