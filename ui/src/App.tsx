@@ -347,7 +347,12 @@ function Main({ status, setStatus }: { status: Status; setStatus: (s: Status) =>
 
   useEffect(() => {
     const a = events.agent((e) =>
-      updateRun((r) => (e.type === "answer_partial" ? { ...r, partial: e.text } : { ...r, events: [...r.events, e] })),
+      updateRun((r) =>
+        e.type === "answer_partial"
+          ? { ...r, partial: e.text }
+          : // Text streamed before a tool call was only a lead-in, not the answer.
+            { ...r, events: [...r.events, e], partial: e.type === "tool_call" ? undefined : r.partial },
+      ),
     );
     const d = events.done((done) => {
       updateRun((r) => ({ ...r, done: true, answer: done.answer ?? undefined, error: done.error ?? undefined }));
@@ -604,6 +609,22 @@ function Run({ run }: { run: Extract<Item, { kind: "run" }> }) {
 
   return (
     <div className="run">
+      {!plan && (rows.get(-1) ?? []).length > 0 && (
+        <div className="activity">
+          {(rows.get(-1) ?? []).map((r, k) =>
+            r.kind === "web" ? (
+              <WebRequest key={`w${r.id}`} {...r} allowed={webResolved.get(r.id)} />
+            ) : r.kind === "change" ? (
+              <Change key={`c${r.change.id}`} change={r.change} fromWeb={r.fromWeb} resolved={resolved.get(r.change.id)} />
+            ) : (
+              <div key={k} className={`tool small ${r.ok === false ? "bad" : ""}`} title={r.preview}>
+                {r.summary}
+                {r.ok === false ? ` — ${r.preview}` : ""}
+              </div>
+            ),
+          )}
+        </div>
+      )}
       {plan && (
         <ol className="plan">
           {plan.steps.map((s, i) => {

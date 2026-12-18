@@ -326,6 +326,7 @@ header button.model { width: auto; padding: 3px 12px; border-radius: 999px; flex
 
 .bubble.assistant,
 .plan,
+.activity,
 .panel,
 button.chip,
 .change {
@@ -386,3 +387,19 @@ button.chip,
 .md table { border-collapse: collapse; margin: 0 0 0.6em; }
 .md th, .md td { border: 1px solid var(--glass-line); padding: 4px 8px; }
 .md-link { color: var(--accent); }
+
+.activity { display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; border-radius: 18px; border: 1px solid var(--glass-edge); box-shadow: inset 0 1px 0 var(--highlight), var(--shadow); animation: rise 0.28s ease; }
+.activity .tool { margin-left: 0; }
+.activity .tool::before { content: "• "; color: var(--accent); }
+.activity .change { margin-left: 0; }
+
+/* The chat is a fixed-height scrolling column: its items must keep their
+   size and overflow (so it scrolls), not shrink to fit. Without this, cards
+   with overflow: hidden (diffs) get squashed and nothing can be scrolled. */
+main > *,
+.run > *,
+.activity > *,
+.plan > li,
+.onboarding > * {
+  flex-shrink: 0;
+}
