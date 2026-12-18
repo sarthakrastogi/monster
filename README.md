@@ -27,7 +27,7 @@
 
 <p align="center">
     <img src="docs/screenshots/picker.png" width="49%" alt="First launch: your computer's specs and the best model for it">
-    <img src="docs/screenshots/chat.png" width="49%" alt="A task: the plan, a web search, and an edit waiting for approval">
+    <img src="docs/screenshots/chat.png" width="49%" alt="A finished task: the plan, a web search, the applied edit and the answer">
 </p>
 
 Monster is a desktop app for the kind of everyday work you'd hand to ChatGPT, done by a model running on your own machine:
@@ -62,7 +62,7 @@ Download the new version from [Releases](https://github.com/sarthakrastogi/monst
 
 ## What it can do
 
-Choose a folder, then ask. For example:
+Choose a folder (or let Monster create one in Downloads), then ask. For example:
 
 | Ask | What happens |
 |---|---|
@@ -71,8 +71,9 @@ Choose a folder, then ask. For example:
 | *"Which file says who owns the vendor contract?"* | Searches every file, answers and changes nothing |
 | *"Summarise report.pdf"* | Reads the PDF (or Word document) and writes the summary to a new file |
 | *"Look up the latest Python release and add it to notes.md"* | Searches the web, reads the release page, edits your notes |
+| *"Delete old-draft.md"* | Moves it to the Trash (or Recycle Bin), after you approve |
 
-It makes a short **plan** and works through it step by step. Every file change appears as a **diff you Apply or Reject**. **Undo** steps back through applied changes, even after a restart, but never over edits you've made yourself since.
+It makes a short **plan** (usually one step: local models are slow, so Monster avoids any call it doesn't need) and works through it. Every file change appears as a **diff you Apply or Reject**. **Undo** steps back through applied changes, even after a restart, but never over edits you've made yourself since.
 
 Three switches at the top:
 
@@ -151,7 +152,7 @@ cargo test -p agent-core
 
 The tests cover the folder sandbox, tools, Word/PDF reading, undo, the agent loop (with a scripted fake model), the web tools and approval rules (against a local mock server), model fitting, saving and downloads. They run on every push.
 
-`evals/tasks/` has 8 realistic tasks, from fixing typos to resisting a hidden "ignore your instructions" on a web page. Each is checked by plain code, with web pages served locally so runs are repeatable. To run them against a real model:
+`evals/tasks/` has 10 realistic tasks, from fixing typos to resisting a hidden "ignore your instructions" on a web page. Each is checked by plain code, with web pages served locally so runs are repeatable. Tasks can also fail for being slow: writing a haiku must take one tool call, with no web search and no reading the file back. To run them against a real model:
 
 ```bash
 cargo run --release -p agent-core --bin la-eval -- \
