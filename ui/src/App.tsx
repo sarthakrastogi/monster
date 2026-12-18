@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import {
   api,
   events,
@@ -22,44 +24,59 @@ export default function App() {
   const [status, setStatus] = useState<Status | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const refresh = useCallback(async () => {
-    try {
-      setStatus(await api.status());
-    } catch (e) {
-      setError(errText(e));
-    }
+  useEffect(() => {
+    api.status().then(setStatus, (e) => setError(errText(e)));
   }, []);
 
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
-
-  if (!status) return <div className="center muted">{error ?? "Loading…"}</div>;
-  if (!status.engine_running) return <Setup status={status} onReady={setStatus} />;
+  if (!status) return <div className="center muted">{error ?? ""}</div>;
   return <Main status={status} setStatus={setStatus} />;
 }
 
-// ---------------------------------------------------------------- setup ----
-
-function Setup({ status, onReady }: { status: Status; onReady: (s: Status) => void }) {
-  if (!status.platform_supported) {
-    return (
-      <div className="center">
-        <div className="card setup">
-          <img className="logo" src="/logo.svg" alt="" />
-        <h1>Monster</h1>
-          <p>There's no prebuilt engine for this computer yet. Apple Silicon Macs and 64-bit Windows and Linux are supported.</p>
-        </div>
-      </div>
-    );
-  }
-  const ready = status.model !== null && status.model_installed && status.engine_installed;
-  return ready ? <Loader status={status} onReady={onReady} /> : <Picker status={status} onReady={onReady} />;
+/** Ready = a model is running and a folder is open. Until then the chat
+ * shows the intro bubbles with the setup steps underneath. */
+function isReady(s: Status) {
+  return s.engine_running && s.workspace !== null;
 }
 
-/** First launch: what this computer has, the best model for it, and a download button. */
-function Picker({ status, onReady }: { status: Status; onReady: (s: Status) => void }) {
+// ----------------------------------------------------------- onboarding ----
+
+const INTRO_USER = `I want a local AI assistant that:
+1. Runs on my own computer
+2. Works with my files and the web
+3. Keeps everything private`;
+
+const INTRO_MONSTER = `1. Just download an AI model below
+2. Select a folder for it to work in
+3. You'll be all set!`;
+
+function Onboarding({ status, setStatus }: { status: Status; setStatus: (s: Status) => void }) {
+  const needsModel = status.model === null || !status.model_installed || !status.engine_installed;
+  return (
+    <div className="onboarding">
+      <div className="bubble user">{INTRO_USER}</div>
+      <div className="bubble assistant">{INTRO_MONSTER}</div>
+      <div className="setup-step">
+        {!status.platform_supported ? (
+          <p className="muted">
+            There's no prebuilt engine for this computer yet. Apple Silicon Macs and 64-bit Windows and Linux are supported.
+          </p>
+        ) : needsModel ? (
+          <ModelStep status={status} setStatus={setStatus} />
+        ) : !status.engine_running ? (
+          <LoadStep status={status} setStatus={setStatus} />
+        ) : (
+          <FolderStep setStatus={setStatus} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Step 1: a button that opens the picker; then the download. */
+function ModelStep({ status, setStatus }: { status: Status; setStatus: (s: Status) => void }) {
   const recommended = status.models.find((m) => m.recommended) ?? status.models[status.models.length - 1];
+  // Picked before but not finished downloading: go straight back to it.
+  const [open, setOpen] = useState(status.model !== null);
   const [selected, setSelected] = useState(status.model?.id ?? recommended.model.id);
   const [progress, setProgress] = useState<SetupProgress | null>(null);
   const [working, setWorking] = useState(false);
@@ -80,67 +97,64 @@ function Picker({ status, onReady }: { status: Status; onReady: (s: Status) => v
     setWorking(true);
     try {
       await api.chooseModel(choice.model.id);
-      onReady(await api.setup());
+      setStatus(await api.setup());
     } catch (e) {
       setError(errText(e));
       setWorking(false);
     }
   };
 
+  if (!open) {
+    return (
+      <button className="primary big" onClick={() => setOpen(true)}>
+        Choose an AI model
+      </button>
+    );
+  }
+
+  if (working) {
+    const pct = progress ? (100 * progress.done) / Math.max(progress.total, 1) : 0;
+    return (
+      <div className="glass panel download">
+        <div className="download-head">
+          <span className="model-name">{choice.model.name}</span>
+          <span className="pill">{choice.model.quant}</span>
+        </div>
+        <div className="bar big">
+          <div style={{ width: `${pct}%` }} />
+        </div>
+        <div className="download-meta muted small">
+          <span>{progress?.stage === "engine" ? "Getting the engine ready…" : "Downloading the model…"}</span>
+          <span>{progress ? `${gb(progress.done)} of ${gb(progress.total)}` : "Starting…"}</span>
+        </div>
+      </div>
+    );
+  }
+
   const others = status.models.filter((m) => m.model.id !== choice.model.id);
   return (
-    <div className="center">
-      <div className="card setup picker">
-        <img className="logo" src="/logo.svg" alt="" />
-        <h1>Monster</h1>
-        <p className="muted">An assistant that runs entirely on this computer. First, pick the AI model it will use.</p>
-
-        <div className="specs" aria-label="This computer">
-          <Spec label="Chip" value={s.cpu} />
-          <Spec label="Memory" value={ramGb(s.total_ram)} />
-          <Spec label="Free disk" value={s.free_disk === null ? "unknown" : gb(s.free_disk, 0)} />
-          <Spec label="System" value={s.os} />
-        </div>
-
-        <ModelCard c={choice} big />
-
-        {progress && working && (
-          <div className="progress">
-            <div className="small">
-              {progress.stage === "engine" ? "Downloading the engine" : `Downloading ${choice.model.name}`}:{" "}
-              {gb(progress.done)} of {gb(progress.total)}
-            </div>
-            <div className="bar">
-              <div style={{ width: `${(100 * progress.done) / Math.max(progress.total, 1)}%` }} />
-            </div>
-          </div>
-        )}
-        {error && <p className="error">{error}</p>}
-        {!working && (
-          <button className="primary big" onClick={download} disabled={choice.fit.kind !== "fits"}>
-            {choice.installed ? "Use this model" : `Download (${gb(choice.model.size)})`}
-          </button>
-        )}
-        {working && !progress && <div className="spinner" />}
-        <p className="muted small">
-          Saved in {status.data_dir}. Downloads resume if interrupted and are checked against known checksums.
-        </p>
-
-        {!working && (
-          <>
-            <button className="link small" onClick={() => setShowAll((v) => !v)}>
-              {showAll ? "Hide other models" : `Other models (${others.length})`}
-            </button>
-            {showAll && (
-              <div className="others">
-                {others.map((c) => (
-                  <ModelCard key={c.model.id} c={c} onPick={() => setSelected(c.model.id)} />
-                ))}
-              </div>
-            )}
-          </>
-        )}
+    <div className="glass panel picker">
+      <div className="specs" aria-label="This computer">
+        <Spec label="Chip" value={s.cpu} />
+        <Spec label="Memory" value={ramGb(s.total_ram)} />
+        <Spec label="Free disk" value={s.free_disk === null ? "unknown" : gb(s.free_disk, 0)} />
+        <Spec label="System" value={s.os} />
       </div>
+      <ModelCard c={choice} big />
+      {error && <p className="error">{error}</p>}
+      <button className="primary big" onClick={download} disabled={choice.fit.kind !== "fits"}>
+        {choice.installed ? "Use this model" : `Download (${gb(choice.model.size)})`}
+      </button>
+      <button className="link small" onClick={() => setShowAll((v) => !v)}>
+        {showAll ? "Hide other models" : `Other models (${others.length})`}
+      </button>
+      {showAll && (
+        <div className="others">
+          {others.map((c) => (
+            <ModelCard key={c.model.id} c={c} onPick={() => setSelected(c.model.id)} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -190,8 +204,8 @@ function ModelCard({ c, big, onPick }: { c: ModelChoice; big?: boolean; onPick?:
   );
 }
 
-/** Model chosen and downloaded: check free memory, then load it. */
-function Loader({ status, onReady }: { status: Status; onReady: (s: Status) => void }) {
+/** Downloaded: check free memory, then load the model. */
+function LoadStep({ status, setStatus }: { status: Status; setStatus: (s: Status) => void }) {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const model = status.model!;
@@ -201,13 +215,13 @@ function Loader({ status, onReady }: { status: Status; onReady: (s: Status) => v
       setError(null);
       setWorking(true);
       try {
-        onReady(await api.startEngine(force));
+        setStatus(await api.startEngine(force));
       } catch (e) {
         setError(errText(e));
       }
       setWorking(false);
     },
-    [onReady],
+    [setStatus],
   );
 
   useEffect(() => {
@@ -217,73 +231,102 @@ function Loader({ status, onReady }: { status: Status; onReady: (s: Status) => v
 
   const mem = status.memory;
   return (
-    <div className="center">
-      <div className="card setup">
-        <img className="logo" src="/logo.svg" alt="" />
-        <h1>Monster</h1>
-        {status.engine_stopped && <p className="error">{status.engine_stopped}</p>}
-        {mem && !working ? (
-          <>
-            <p>
-              <b>Not enough free memory to load {model.name} right now.</b> It needs about {gb(mem.needed)}; {gb(mem.available)}{" "}
-              is free.
-            </p>
-            {mem.top_apps.length > 0 && (
-              <>
-                <p className="muted small">Closing some of these would help:</p>
-                <ul className="apps">
-                  {mem.top_apps.map((a) => (
-                    <li key={a.name}>
-                      <span>{a.name}</span>
-                      <span className="muted">{gb(a.bytes)}</span>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-            <div className="row">
-              <button className="primary" onClick={() => start(false)}>
-                Check again
-              </button>
-              <button onClick={() => start(true)} title="The computer may slow down, or the model may be stopped by the system.">
-                Start anyway
-              </button>
-            </div>
-            <button className="link small" onClick={async () => onReady(await api.changeModel())}>
-              Choose another model
+    <div className="glass panel narrow">
+      {status.engine_stopped && <p className="error">{status.engine_stopped}</p>}
+      {mem && !working ? (
+        <>
+          <p>
+            <b>Not enough free memory to load {model.name} right now.</b> It needs about {gb(mem.needed)}; {gb(mem.available)}{" "}
+            is free.
+          </p>
+          {mem.top_apps.length > 0 && (
+            <>
+              <p className="muted small">Closing some of these would help:</p>
+              <ul className="apps">
+                {mem.top_apps.map((a) => (
+                  <li key={a.name}>
+                    <span>{a.name}</span>
+                    <span className="muted">{gb(a.bytes)}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <div className="row">
+            <button className="primary" onClick={() => start(false)}>
+              Check again
             </button>
-          </>
-        ) : (
-          <>
-            <p>{working ? `Loading ${model.name}… this takes a few seconds.` : "The model isn't running."}</p>
-            {working ? (
-              <div className="spinner" />
-            ) : (
-              <div className="row">
-                <button className="primary" onClick={() => start(false)}>
-                  Start the model
-                </button>
-                <button onClick={async () => onReady(await api.changeModel())}>Choose another model</button>
-              </div>
-            )}
-          </>
-        )}
-        {error && <p className="error">{error}</p>}
-      </div>
+            <button onClick={() => start(true)} title="The computer may slow down, or the model may be stopped by the system.">
+              Start anyway
+            </button>
+          </div>
+          <button className="link small" onClick={async () => setStatus(await api.changeModel())}>
+            Choose another model
+          </button>
+        </>
+      ) : working ? (
+        <div className="loading">
+          <div className="spinner" />
+          <span>Loading {model.name}…</span>
+        </div>
+      ) : (
+        <div className="row">
+          <button className="primary" onClick={() => start(false)}>
+            Start the model
+          </button>
+          <button onClick={async () => setStatus(await api.changeModel())}>Choose another model</button>
+        </div>
+      )}
+      {error && <p className="error">{error}</p>}
     </div>
   );
+}
+
+/** Step 2: where Monster may work. */
+function FolderStep({ setStatus }: { setStatus: (s: Status) => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const run = async (f: () => Promise<Status | null>) => {
+    setError(null);
+    try {
+      const s = await f();
+      if (s) setStatus(s);
+    } catch (e) {
+      setError(errText(e));
+    }
+  };
+  return (
+    <div className="folder-step">
+      <div className="hero">Pick a folder to begin</div>
+      <p className="muted">Monster can only see and change files inside the folder you choose.</p>
+      <button className="primary big" onClick={() => run(async () => ((await chooseFolder()) ? api.status() : null))}>
+        <FolderIcon /> Choose a folder
+      </button>
+      <button className="link" onClick={() => run(() => api.createMonsterFolder())}>
+        or create a new “Monster” folder in Downloads
+      </button>
+      {error && <p className="error">{error}</p>}
+    </div>
+  );
+}
+
+/** Opens the system folder picker and switches to the chosen folder. */
+async function chooseFolder(): Promise<boolean> {
+  const dir = await open({ directory: true, multiple: false, title: "Choose a folder Monster may work in" });
+  if (typeof dir !== "string") return false;
+  await api.setWorkspace(dir);
+  return true;
 }
 
 // ----------------------------------------------------------------- main ----
 
 function Main({ status, setStatus }: { status: Status; setStatus: (s: Status) => void }) {
-  // If the engine died mid-task we were remounted after a restart; keep the reason visible.
-  const [items, setItems] = useState<Item[]>(status.engine_stopped ? [{ kind: "note", text: status.engine_stopped }] : []);
+  const [items, setItems] = useState<Item[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(status.busy);
   const [toast, setToast] = useState<string | null>(null);
   const feedEnd = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const ready = isReady(status);
 
   // The composer grows with its text (up to the CSS max-height).
   useEffect(() => {
@@ -327,27 +370,23 @@ function Main({ status, setStatus }: { status: Status; setStatus: (s: Status) =>
     setTimeout(() => setToast(null), 3500);
   };
 
-  // The saved chat for the open folder, as finished turns.
-  const loadHistory = async (note?: string) => {
-    const turns = await api.history();
-    const restored: Item[] = turns.flatMap((t): Item[] => [
-      { kind: "user", text: t.user },
-      { kind: "run", events: [], answer: t.assistant, done: true },
-    ]);
-    setItems([...(note ? [{ kind: "note" as const, text: note }] : []), ...restored]);
-  };
-
+  // The saved chat for the open folder, as finished turns. Reloaded when the
+  // folder changes; kept while the model restarts.
   useEffect(() => {
-    if (status.workspace && !status.engine_stopped) loadHistory();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (!status.workspace) return;
+    api.history().then((turns) =>
+      setItems(
+        turns.flatMap((t): Item[] => [
+          { kind: "user", text: t.user },
+          { kind: "run", events: [], answer: t.assistant, done: true },
+        ]),
+      ),
+    );
+  }, [status.workspace]);
 
   const pickFolder = async () => {
-    const dir = await open({ directory: true, multiple: false, title: "Choose a folder the assistant may work in" });
-    if (typeof dir !== "string") return;
     try {
-      setStatus(await api.setWorkspace(dir));
-      await loadHistory(`Working in ${dir}`);
+      if (await chooseFolder()) setStatus(await api.status());
     } catch (e) {
       flash(errText(e));
     }
@@ -382,54 +421,60 @@ function Main({ status, setStatus }: { status: Status; setStatus: (s: Status) =>
   };
 
   return (
-    <div className="app">
+    <div className={`app ${ready ? "" : "setting-up"}`}>
       {/* Dragging the empty parts of the header moves the window (macOS: the title bar is overlaid). */}
-      <header data-tauri-drag-region>
-        <button onClick={pickFolder} className={`folder ${status.workspace ? "" : "primary"}`} title={status.workspace ?? ""}>
-          <FolderIcon /> {status.workspace ? shortPath(status.workspace) : "Choose a folder"}
-        </button>
-        <label className="switch" title="Write changes without asking. You can still undo.">
-          <input type="checkbox" checked={status.auto_apply} onChange={(e) => setOpt({ auto_apply: e.target.checked })} /> Auto-apply
-        </label>
-        <label className="switch" title="The model reasons before acting. Better on hard tasks, noticeably slower.">
-          <input type="checkbox" checked={status.thinking} onChange={(e) => setOpt({ thinking: e.target.checked })} /> Think harder
-        </label>
-        <label className="switch" title="Let the assistant search the web (via DuckDuckGo) and read web pages. Your files never leave this computer, but search words do.">
-          <input type="checkbox" checked={status.web} onChange={(e) => setOpt({ web: e.target.checked })} /> Web
-        </label>
-        <span className="spacer" data-tauri-drag-region />
-        <button onClick={undo} title="Undo the last applied change" disabled={busy || !status.can_undo}>
-          ↶ Undo
-        </button>
-        <button
-          onClick={async () => {
-            await api.newChat();
-            setItems([]);
-          }}
-          disabled={busy}
-        >
-          New chat
-        </button>
-        <button
-          className="small model"
-          disabled={busy}
-          title="Change the AI model (downloaded models are kept)"
-          onClick={async () => setStatus(await api.changeModel())}
-        >
-          {status.model ? `${status.model.name} · ${status.model.quant}` : "Choose model"}
-        </button>
-      </header>
+      {ready ? (
+        <header data-tauri-drag-region>
+          <button onClick={pickFolder} className="folder" title={status.workspace ?? ""}>
+            <FolderIcon /> {shortPath(status.workspace ?? "")}
+          </button>
+          <label className="switch" title="Write changes without asking. You can still undo.">
+            <input type="checkbox" checked={status.auto_apply} onChange={(e) => setOpt({ auto_apply: e.target.checked })} /> Auto-apply
+          </label>
+          <label className="switch" title="The model reasons before acting. Better on hard tasks, noticeably slower.">
+            <input type="checkbox" checked={status.thinking} onChange={(e) => setOpt({ thinking: e.target.checked })} /> Think harder
+          </label>
+          <label className="switch" title="Let the assistant search the web (via DuckDuckGo) and read web pages. Your files never leave this computer, but search words do.">
+            <input type="checkbox" checked={status.web} onChange={(e) => setOpt({ web: e.target.checked })} /> Web
+          </label>
+          <span className="spacer" data-tauri-drag-region />
+          <button onClick={undo} title="Undo the last applied change" disabled={busy || !status.can_undo}>
+            ↶ Undo
+          </button>
+          <button
+            onClick={async () => {
+              await api.newChat();
+              setItems([]);
+            }}
+            disabled={busy}
+          >
+            New chat
+          </button>
+          <button
+            className="small model"
+            disabled={busy}
+            title="Change the AI model (downloaded models are kept)"
+            onClick={async () => setStatus(await api.changeModel())}
+          >
+            {status.model ? `${status.model.name} · ${status.model.quant}` : "Choose model"}
+          </button>
+        </header>
+      ) : (
+        <div className="drag-strip" data-tauri-drag-region />
+      )}
 
       <main>
-        {items.length === 0 && (
-          <div className="empty muted">
-            <div className="hero">{status.workspace ? "What can I do for you?" : "Pick a folder to begin"}</div>
-            {status.workspace ? (
-              <>
+        {!ready ? (
+          <Onboarding status={status} setStatus={setStatus} />
+        ) : (
+          <>
+            {items.length === 0 && (
+              <div className="empty muted">
+                <div className="hero">What can I do for you?</div>
                 <p>Ask for something to do with the files in this folder, or try:</p>
                 <div className="chips">
                   {[
-                    "Fix the spelling in notes.md",
+                    "Write a haiku about autumn into haiku.txt",
                     "Summarise meeting.txt into summary.md",
                     ...(status.web ? ["Look up the latest Python release and add it to notes.md"] : []),
                   ].map((t) => (
@@ -438,59 +483,52 @@ function Main({ status, setStatus }: { status: Status; setStatus: (s: Status) =>
                     </button>
                   ))}
                 </div>
-              </>
-            ) : (
-              <p>Choose a folder to start. The assistant can only see and change files inside it.</p>
+              </div>
             )}
-          </div>
-        )}
-        {items.map((it, i) =>
-          it.kind === "user" ? (
-            <div key={i} className="bubble user">
-              {it.text}
-            </div>
-          ) : it.kind === "note" ? (
-            <div key={i} className="muted small note">
-              <span>{it.text}</span>
-            </div>
-          ) : (
-            <Run key={i} run={it} />
-          ),
+            {items.map((it, i) =>
+              it.kind === "user" ? (
+                <div key={i} className="bubble user">
+                  {it.text}
+                </div>
+              ) : it.kind === "note" ? (
+                <div key={i} className="muted small note">
+                  <span>{it.text}</span>
+                </div>
+              ) : (
+                <Run key={i} run={it} />
+              ),
+            )}
+          </>
         )}
         <div ref={feedEnd} />
       </main>
 
-      <footer>
-        <textarea
-          ref={inputRef}
-          value={input}
-          placeholder={status.workspace ? "Ask anything… (Shift+Enter for a new line)" : "Choose a folder first"}
-          disabled={!status.workspace}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              send();
-            }
-          }}
-          rows={1}
-        />
-        {busy ? (
-          <button className="danger send" onClick={() => api.cancel()} aria-label="Stop" title="Stop">
-            ■
-          </button>
-        ) : (
-          <button
-            className="primary send"
-            onClick={send}
-            disabled={!input.trim() || !status.workspace}
-            aria-label="Send"
-            title="Send (Enter)"
-          >
-            ↑
-          </button>
-        )}
-      </footer>
+      {ready && (
+        <footer>
+          <textarea
+            ref={inputRef}
+            value={input}
+            placeholder="Ask anything… (Shift+Enter for a new line)"
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                send();
+              }
+            }}
+            rows={1}
+          />
+          {busy ? (
+            <button className="danger send" onClick={() => api.cancel()} aria-label="Stop" title="Stop">
+              ■
+            </button>
+          ) : (
+            <button className="primary send" onClick={send} disabled={!input.trim()} aria-label="Send" title="Send (Enter)">
+              ↑
+            </button>
+          )}
+        </footer>
+      )}
       {toast && <div className="toast">{toast}</div>}
     </div>
   );
@@ -587,7 +625,10 @@ function Run({ run }: { run: Extract<Item, { kind: "run" }> }) {
                     </div>
                   ),
                 )}
-                {finished.get(i) && <div className="small muted stepnote">{finished.get(i)}</div>}
+                {/* A one-step task's note is also its answer: don't show it twice. */}
+                {finished.get(i) && finished.get(i) !== run.answer && (
+                  <div className="small muted stepnote">{finished.get(i)}</div>
+                )}
               </li>
             );
           })}
@@ -595,7 +636,9 @@ function Run({ run }: { run: Extract<Item, { kind: "run" }> }) {
       )}
       {!run.done && !run.partial && <div className="muted small working">{working}</div>}
       {!cancelled && (run.answer ?? run.partial) && (
-        <div className={`bubble assistant ${run.answer ? "" : "streaming"}`}>{run.answer ?? run.partial}</div>
+        <div className={`bubble assistant md ${run.answer ? "" : "streaming"}`}>
+          <Md text={run.answer ?? run.partial ?? ""} />
+        </div>
       )}
       {cancelled && <div className="muted small">Stopped.</div>}
       {run.error && <div className="error">{run.error}</div>}
@@ -670,7 +713,7 @@ function Change({
   return (
     <div className="change">
       <div className="change-head">
-        <b>{change.is_new_file ? "New file" : "Edit"}</b> {change.path}{" "}
+        <b>{change.is_delete ? "Move to Trash" : change.is_new_file ? "New file" : "Edit"}</b> {change.path}{" "}
         <span className="add">+{change.added}</span> <span className="del">−{change.removed}</span>
         <span className="spacer" />
         {label ? (
@@ -701,5 +744,25 @@ function Change({
           ))}
       </pre>
     </div>
+  );
+}
+
+/** Model answers as Markdown. Raw HTML is never rendered, and links are shown
+ * as text: clicking one must not navigate the app's window away. */
+function Md({ text }: { text: string }) {
+  return (
+    <Markdown
+      remarkPlugins={[remarkGfm]}
+      components={{
+        a: ({ children, href }) => (
+          <span className="md-link" title={href}>
+            {children}
+          </span>
+        ),
+        img: ({ alt }) => <span className="muted">[image: {alt}]</span>,
+      }}
+    >
+      {text}
+    </Markdown>
   );
 }

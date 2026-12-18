@@ -13,6 +13,7 @@
   --ok: #248a3d;
 
   --glass: rgba(255, 255, 255, 0.52);
+  --glass-soft: rgba(255, 255, 255, 0.26);
   --glass-strong: rgba(255, 255, 255, 0.72);
   --glass-inner: rgba(255, 255, 255, 0.42);
   --glass-edge: rgba(255, 255, 255, 0.75);
@@ -50,6 +51,7 @@
     --ok: #30d158;
 
     --glass: rgba(40, 40, 46, 0.5);
+    --glass-soft: rgba(44, 44, 52, 0.32);
     --glass-strong: rgba(44, 44, 50, 0.72);
     --glass-inner: rgba(255, 255, 255, 0.06);
     --glass-edge: rgba(255, 255, 255, 0.16);
@@ -79,9 +81,9 @@ html, body, #root { height: 100%; }
 body { margin: 0; background: var(--wallpaper); background-attachment: fixed; overflow: hidden; }
 /* macOS: the window itself is see-through and blurred by the system. */
 html.native-glass body { background: transparent; }
-html.native-glass { --glass: rgba(255, 255, 255, 0.38); }
+html.native-glass { --glass: rgba(255, 255, 255, 0.38); --glass-soft: rgba(255, 255, 255, 0.16); }
 @media (prefers-color-scheme: dark) {
-  html.native-glass { --glass: rgba(30, 30, 36, 0.36); }
+  html.native-glass { --glass: rgba(30, 30, 36, 0.36); --glass-soft: rgba(30, 30, 36, 0.2); }
 }
 
 /* ---------------------------------------------------------------- glass -- */
@@ -319,3 +321,68 @@ button.link:hover:not(:disabled) { background: none; text-decoration: underline;
 header button.model { width: auto; padding: 3px 12px; border-radius: 999px; flex-direction: row; white-space: nowrap; }
 @media (max-width: 640px) { .specs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .logo { width: 76px; height: 76px; margin: -6px auto 0; display: block; filter: drop-shadow(0 6px 14px rgba(20, 90, 50, 0.18)); }
+
+/* ---------------------------------------------------- see-through glass -- */
+
+.bubble.assistant,
+.plan,
+.panel,
+button.chip,
+.change {
+  background: var(--glass-soft);
+  -webkit-backdrop-filter: blur(22px) saturate(190%);
+  backdrop-filter: blur(22px) saturate(190%);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root:root { --glass-soft: var(--glass); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root:root { --glass-soft: var(--glass); }
+}
+
+/* ----------------------------------------------------------- onboarding -- */
+
+.drag-strip { position: absolute; top: 0; left: 0; right: 0; height: 40px; z-index: 2; }
+.app.setting-up main { padding-top: 48px; padding-bottom: 48px; }
+.onboarding { margin: auto 0; display: flex; flex-direction: column; gap: 12px; }
+.setup-step { display: flex; flex-direction: column; align-items: center; margin-top: 18px; }
+.panel {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+  border-radius: 24px;
+  border: 1px solid var(--glass-edge);
+  box-shadow: inset 0 1px 0 var(--highlight), var(--shadow);
+  animation: rise 0.28s ease;
+}
+.panel.narrow { max-width: 480px; align-items: center; text-align: center; }
+.panel.picker { align-items: stretch; }
+.panel.picker > button.big, .panel.picker > button.link { align-self: center; }
+.panel.download { max-width: 520px; gap: 12px; padding: 22px 24px; }
+.download-head { display: flex; align-items: center; gap: 8px; }
+.download-meta { display: flex; justify-content: space-between; gap: 12px; }
+.bar.big { height: 10px; margin: 0; }
+.loading { display: flex; align-items: center; gap: 12px; }
+.loading .spinner { margin: 0; width: 22px; height: 22px; }
+.folder-step { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 8px 0; }
+.folder-step .hero { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+.folder-step p { margin: 0 0 6px; }
+.folder-step button.big { display: inline-flex; align-items: center; gap: 8px; }
+
+/* -------------------------------------------------------------- markdown -- */
+
+.bubble.md { white-space: normal; }
+.md p { margin: 0 0 0.6em; }
+.md > :last-child { margin-bottom: 0; }
+.md ul, .md ol { margin: 0 0 0.6em; padding-left: 1.3em; }
+.md li + li { margin-top: 0.2em; }
+.md h1, .md h2, .md h3, .md h4 { font-size: 1.05em; margin: 0.4em 0 0.4em; }
+.md code { font: 12.5px/1.5 ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace; background: var(--fill); padding: 1px 5px; border-radius: 6px; }
+.md pre { margin: 0 0 0.6em; padding: 10px 12px; border-radius: 12px; background: var(--fill); overflow-x: auto; white-space: pre; }
+.md pre code { background: none; padding: 0; }
+.md blockquote { margin: 0 0 0.6em; padding-left: 10px; border-left: 3px solid var(--fill); color: var(--muted); }
+.md table { border-collapse: collapse; margin: 0 0 0.6em; }
+.md th, .md td { border: 1px solid var(--glass-line); padding: 4px 8px; }
+.md-link { color: var(--accent); }

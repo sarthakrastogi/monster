@@ -53,7 +53,15 @@ export type Status = {
   memory: MemoryCheck | null;
 };
 
-export type ChangeView = { id: number; path: string; is_new_file: boolean; diff: string; added: number; removed: number };
+export type ChangeView = {
+  id: number;
+  path: string;
+  is_new_file: boolean;
+  is_delete: boolean;
+  diff: string;
+  added: number;
+  removed: number;
+};
 
 // Mirrors agent_core::agent::AgentEvent (serde tag = "type").
 export type AgentEvent =
@@ -82,6 +90,7 @@ export const api = {
   changeModel: () => invoke<Status>("change_model"),
   history: () => invoke<Turn[]>("get_history"),
   setWorkspace: (path: string) => invoke<Status>("set_workspace", { path }),
+  createMonsterFolder: () => invoke<Status>("create_monster_folder"),
   setOptions: (autoApply: boolean, thinking: boolean, web: boolean) =>
     invoke<Status>("set_options", { autoApply, thinking, web }),
   newChat: () => invoke<void>("new_chat"),
