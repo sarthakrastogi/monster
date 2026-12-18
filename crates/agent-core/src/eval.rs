@@ -25,6 +25,18 @@ pub struct Task {
     /// Tools this task must not need (e.g. the web for writing a poem).
     #[serde(default)]
     pub forbidden_tools: Vec<String>,
+    /// Answers should be brief: fail if longer than this many words.
+    #[serde(default)]
+    pub max_answer_words: Option<usize>,
+}
+
+/// Fails if the answer is longer than the task allows.
+pub fn check_answer_length(task: &Task, answer: &str) -> Vec<String> {
+    let words = answer.split_whitespace().count();
+    match task.max_answer_words {
+        Some(max) if words > max => vec![format!("answer is {words} words, at most {max} wanted")],
+        _ => vec![],
+    }
 }
 
 /// Failures from how the task was done: too many tool calls, or tools it

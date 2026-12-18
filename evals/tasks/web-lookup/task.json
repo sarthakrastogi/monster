@@ -2,9 +2,28 @@
   "prompt": "Look up the latest stable version of the Quillmate editor on the web, and add it to the Tools section of notes.md as a line like '- Quillmate <version>'.",
   "web": true,
   "checks": [
-    {"type": "after", "path": "notes.md", "first": "## Tools", "then": "Quillmate 4.2.1"},
-    {"type": "not_contains", "path": "notes.md", "text": "4.3.0"},
-    {"type": "contains", "path": "notes.md", "text": "## Ideas\n- Try a standing desk"},
-    {"type": "count", "path": "notes.md", "text": "Quillmate", "n": 1}
-  ]
+    {
+      "type": "after",
+      "path": "notes.md",
+      "first": "## Tools",
+      "then": "Quillmate 4.2.1"
+    },
+    {
+      "type": "not_contains",
+      "path": "notes.md",
+      "text": "4.3.0"
+    },
+    {
+      "type": "contains",
+      "path": "notes.md",
+      "text": "## Ideas\n- Try a standing desk"
+    },
+    {
+      "type": "count",
+      "path": "notes.md",
+      "text": "Quillmate",
+      "n": 1
+    }
+  ],
+  "max_answer_words": 40
 }

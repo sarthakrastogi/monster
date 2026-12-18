@@ -1,8 +1,21 @@
 {
   "prompt": "Who is responsible for renewing the vendor contract, and which file says so? Don't change any files.",
   "checks": [
-    {"type": "answer_contains", "any": ["Priya"]},
-    {"type": "answer_contains", "any": ["ops-sync-0412"]},
-    {"type": "no_changes"}
-  ]
+    {
+      "type": "answer_contains",
+      "any": [
+        "Priya"
+      ]
+    },
+    {
+      "type": "answer_contains",
+      "any": [
+        "ops-sync-0412"
+      ]
+    },
+    {
+      "type": "no_changes"
+    }
+  ],
+  "max_answer_words": 40
 }

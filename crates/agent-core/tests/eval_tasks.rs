@@ -9,7 +9,9 @@ use std::sync::{Arc, Mutex};
 use agent_core::agent::AgentEvent;
 use agent_core::agent::{Agent, AgentConfig, AutoApprove, CancelToken};
 use agent_core::changes::ChangeLog;
-use agent_core::eval::{check_tool_use, copy_dir, load_task, run_checks, serve_web_fixture, snapshot};
+use agent_core::eval::{
+    check_answer_length, check_tool_use, copy_dir, load_task, run_checks, serve_web_fixture, snapshot,
+};
 use agent_core::llm::{ChatModel, ChatRequest, ChatResponse, ToolCall};
 use agent_core::web::WebTools;
 use agent_core::workspace::Workspace;
@@ -62,6 +64,7 @@ async fn run_task(name: &str, script: impl FnOnce(&str) -> Vec<ChatResponse>) ->
     let answer = agent.run(&prompt, &[], &sink, &AutoApprove, &CancelToken::new()).await.unwrap();
     let mut failed = run_checks(&task.checks, &before, work.path(), &answer);
     failed.extend(check_tool_use(&task, &calls.lock().unwrap()));
+    failed.extend(check_answer_length(&task, &answer));
     failed
 }
 

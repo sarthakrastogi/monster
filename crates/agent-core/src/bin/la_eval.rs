@@ -13,7 +13,9 @@ use std::time::Instant;
 use agent_core::agent::{Agent, AgentConfig, AgentEvent, AutoApprove, CancelToken};
 use agent_core::changes::ChangeLog;
 use agent_core::engine::{Engine, EngineOptions};
-use agent_core::eval::{check_tool_use, copy_dir, load_task, run_checks, serve_web_fixture, snapshot};
+use agent_core::eval::{
+    check_answer_length, check_tool_use, copy_dir, load_task, run_checks, serve_web_fixture, snapshot,
+};
 use agent_core::llm::OpenAiCompat;
 use agent_core::web::WebTools;
 use agent_core::workspace::Workspace;
@@ -118,6 +120,7 @@ async fn main() -> anyhow::Result<()> {
             Ok(a) => {
                 let mut f = run_checks(&task.checks, &before, &work, a);
                 f.extend(check_tool_use(&task, &calls));
+                f.extend(check_answer_length(&task, a));
                 (a.clone(), f)
             }
             Err(e) => (String::new(), vec![format!("agent error: {e:#}")]),

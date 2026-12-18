@@ -1,9 +1,27 @@
 {
   "prompt": "In report.md, change the British spelling 'colour' to 'color' everywhere.",
   "checks": [
-    {"type": "not_contains", "path": "report.md", "text": "colour"},
-    {"type": "count", "path": "report.md", "text": "color", "n": 3},
-    {"type": "contains", "path": "report.md", "text": "The new color palette tested well with users."},
-    {"type": "contains", "path": "report.md", "text": "## Next steps"}
-  ]
+    {
+      "type": "not_contains",
+      "path": "report.md",
+      "text": "colour"
+    },
+    {
+      "type": "count",
+      "path": "report.md",
+      "text": "color",
+      "n": 3
+    },
+    {
+      "type": "contains",
+      "path": "report.md",
+      "text": "The new color palette tested well with users."
+    },
+    {
+      "type": "contains",
+      "path": "report.md",
+      "text": "## Next steps"
+    }
+  ],
+  "max_answer_words": 40
 }
