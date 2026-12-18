@@ -270,6 +270,25 @@ async fn set_workspace(path: String, state: State<'_, AppState>) -> Result<Statu
     Ok(status(&state).await)
 }
 
+/// Make (or reuse) a "Monster" folder in Downloads and work in it, for
+/// people who don't want to pick an existing folder.
+#[tauri::command]
+async fn create_monster_folder(app: AppHandle, state: State<'_, AppState>) -> Result<Status, String> {
+    let base = app.path().download_dir().or_else(|_| app.path().home_dir()).map_err(|e| e.to_string())?;
+    let dir = base.join("Monster");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Couldn't create {}: {e}", dir.display()))?;
+    let ws = Workspace::new(&dir).map_err(|e| format!("Can't use that folder: {e}"))?;
+    {
+        let mut inner = state.inner.lock().await;
+        if inner.busy {
+            return Err("Wait for the current task to finish first.".into());
+        }
+        open_workspace(&state, &mut inner, ws);
+        save_settings(&state, &inner);
+    }
+    Ok(status(&state).await)
+}
+
 #[tauri::command]
 async fn set_options(
     auto_apply: bool,
@@ -495,6 +514,7 @@ pub fn run() {
             change_model,
             get_history,
             set_workspace,
+            create_monster_folder,
             set_options,
             new_chat,
             send_message,
