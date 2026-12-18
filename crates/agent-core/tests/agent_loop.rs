@@ -184,7 +184,7 @@ async fn bad_edit_gets_actionable_error_then_succeeds() {
     h.run(model.clone(), "change fox to cat", &AutoApprove).await;
     assert_eq!(h.read("t.md"), "The quick brown cat\n");
     let err = &tool_messages(&model.requests()[1])[0];
-    assert!(err.starts_with("Error: old_text was not found") && err.contains("line 1"), "{err}");
+    assert!(err.starts_with("Error (this did not work): old_text was not found") && err.contains("line 1"), "{err}");
 }
 
 #[tokio::test]
@@ -322,4 +322,38 @@ async fn earlier_turns_are_real_messages_so_it_can_mean_a_file() {
     assert_eq!((m[2].role.as_str(), m[2].content.as_deref()), ("assistant", Some("Wrote a haiku to haiku.txt.")));
     assert!(m[3].content.as_deref().unwrap().starts_with("delete it"));
     assert!(h.events().iter().any(|e| matches!(e, AgentEvent::ChangeProposed { change, .. } if change.is_delete)));
+}
+
+/// Approves, but first deletes the file itself, so applying the change fails.
+struct RaceApprove(std::path::PathBuf);
+#[async_trait::async_trait]
+impl Approver for RaceApprove {
+    async fn approve(&self, _: &ChangeView, _: bool) -> bool {
+        std::fs::remove_file(&self.0).unwrap();
+        true
+    }
+    async fn approve_web(&self, _: u64, _: &str, _: &str) -> bool {
+        true
+    }
+}
+
+#[tokio::test]
+async fn a_failed_change_is_reported_as_failed() {
+    // The first 0.1.2 test: delete failed, and the model said it worked.
+    let h = Harness::new(&[("old.md", "x\n")]);
+    let model = Scripted::new(vec![call("delete_file", json!({"path": "old.md"})), say("Deleting old.md failed.")]);
+    h.run(model.clone(), "delete old.md", &RaceApprove(h.root.join("old.md"))).await;
+    let reply = &tool_messages(&model.requests()[1])[0];
+    assert!(reply.starts_with("FAILED, nothing was changed") && reply.contains("Tell the user it failed"), "{reply}");
+    assert!(h.events().iter().any(|e| matches!(e, AgentEvent::ChangeResolved { applied: false, error: Some(_), .. })));
+}
+
+#[tokio::test]
+async fn the_prompt_matches_the_web_setting() {
+    let h = Harness::new(&[]);
+    let model = Scripted::new(vec![say("Turn on Web at the top to check the weather.")]);
+    h.run(model.clone(), "weather in london?", &AutoApprove).await;
+    let system = model.requests()[0].messages[0].content.clone().unwrap();
+    assert!(system.contains("turn on Web") && !system.contains("call web_search"), "{system}");
+    assert!(system.contains("Examples of good replies") && system.contains("did NOT happen"));
 }
