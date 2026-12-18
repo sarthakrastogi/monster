@@ -76,6 +76,8 @@
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
+/* Only the chat and the chat list scroll; the window itself never moves. */
+html, body, #root, .shell, .app { overflow: hidden; }
 #root { display: flex; flex-direction: column; }
 :where(#root) > * { flex: 1; min-height: 0; }
 body { margin: 0; background: var(--wallpaper); background-attachment: fixed; overflow: hidden; }
@@ -201,7 +203,7 @@ header {
   border-radius: 20px;
 }
 /* Room for the macOS traffic lights (title bar is overlaid on the content). */
-html.native-glass header { top: 6px; padding-left: 84px; border-radius: 16px; }
+html.native-glass header { top: 8px; border-radius: 16px; }
 header .model { margin-left: 2px; white-space: nowrap; }
 header .folder { display: inline-flex; align-items: center; gap: 6px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 900px) { header .model { max-width: 140px; overflow: hidden; text-overflow: ellipsis; } }
@@ -403,3 +405,48 @@ main > *,
 .onboarding > * {
   flex-shrink: 0;
 }
+
+/* -------------------------------------------------------------- sidebar -- */
+
+.shell { display: grid; grid-template-columns: 250px minmax(0, 1fr); height: 100%; }
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 10px 0 10px 10px;
+  padding: 14px 10px 10px;
+  border-radius: 22px;
+  min-height: 0;
+  background: var(--glass-soft);
+  -webkit-backdrop-filter: blur(22px) saturate(190%);
+  backdrop-filter: blur(22px) saturate(190%);
+  border: 1px solid var(--glass-edge);
+  box-shadow: inset 0 1px 0 var(--highlight), var(--shadow);
+}
+/* Room for the macOS traffic lights, which sit over the sidebar. */
+html.native-glass .sidebar { padding-top: 40px; }
+.brand { display: flex; align-items: center; gap: 9px; padding: 2px 6px 4px; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; user-select: none; }
+.brand img { width: 30px; height: 30px; }
+button.new-chat { display: flex; align-items: center; gap: 6px; justify-content: center; }
+.chats { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; margin: 0 -4px; padding: 0 4px; }
+.chats > * { flex-shrink: 0; }
+.empty-chats { padding: 8px 6px; margin: 0; }
+.chat-item { position: relative; display: flex; align-items: center; border-radius: 12px; }
+.chat-item:hover, .chat-item.active { background: var(--glass-inner); box-shadow: inset 0 0 0 1px var(--glass-edge); }
+.chat-item.active { background: var(--glass-strong); }
+button.chat-open { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 7px 28px 7px 10px; border: none; background: none; box-shadow: none; border-radius: 12px; text-align: left; font-weight: 500; }
+button.chat-open:hover:not(:disabled) { background: none; }
+.chat-title { width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+button.chat-delete { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 22px; height: 22px; padding: 0; border-radius: 50%; border: none; background: none; box-shadow: none; color: var(--muted); font-size: 16px; line-height: 1; opacity: 0; }
+.chat-item:hover button.chat-delete, button.chat-delete:focus-visible { opacity: 1; }
+button.chat-delete:hover:not(:disabled) { background: var(--fill); color: var(--del); }
+
+/* ---------------------------------------------------------- setup brand -- */
+
+.brand-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; margin-bottom: 14px; }
+.brand-hero img { width: 84px; height: 84px; filter: drop-shadow(0 8px 18px rgba(20, 90, 50, 0.2)); }
+.brand-hero h1 { margin: 4px 0 0; font-size: 30px; font-weight: 800; letter-spacing: -0.03em; }
+.brand-hero .tagline { margin: 0; color: var(--muted); font-size: 15px; }
+.features { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 8px; max-width: 620px; }
+.feature { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--glass-soft); border: 1px solid var(--glass-edge); }
+@media (max-width: 760px) { .shell { grid-template-columns: 0 minmax(0, 1fr); } .sidebar { display: none; } }

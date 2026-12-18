@@ -51,7 +51,11 @@ export type Status = {
   data_dir: string;
   engine_stopped: string | null;
   memory: MemoryCheck | null;
+  chats: ChatSummary[];
+  current_chat: string | null;
 };
+
+export type ChatSummary = { id: string; title: string; workspace: string | null; updated: number };
 
 export type ChangeView = {
   id: number;
@@ -93,7 +97,9 @@ export const api = {
   createMonsterFolder: () => invoke<Status>("create_monster_folder"),
   setOptions: (autoApply: boolean, thinking: boolean, web: boolean) =>
     invoke<Status>("set_options", { autoApply, thinking, web }),
-  newChat: () => invoke<void>("new_chat"),
+  newChat: () => invoke<Status>("new_chat"),
+  openChat: (id: string) => invoke<Status>("open_chat", { id }),
+  deleteChat: (id: string) => invoke<Status>("delete_chat", { id }),
   send: (text: string) => invoke<void>("send_message", { text }),
   resolveChange: (id: number, approve: boolean) => invoke<void>("resolve_change", { id, approve }),
   cancel: () => invoke<void>("cancel_task"),

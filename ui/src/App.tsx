@@ -53,6 +53,20 @@ function Onboarding({ status, setStatus }: { status: Status; setStatus: (s: Stat
   const needsModel = status.model === null || !status.model_installed || !status.engine_installed;
   return (
     <div className="onboarding">
+      <div className="brand-hero">
+        <img src="/logo.svg" alt="" />
+        <h1>Monster</h1>
+        <p className="tagline">An AI assistant that lives on your computer</p>
+        <div className="features">
+          {["Writes and edits your files", "Reads Word and PDF", "Finds things in your folder", "Looks things up on the web", "Private: nothing leaves your computer"].map(
+            (f) => (
+              <span key={f} className="feature">
+                {f}
+              </span>
+            ),
+          )}
+        </div>
+      </div>
       <div className="bubble user">{INTRO_USER}</div>
       <div className="bubble assistant">{INTRO_MONSTER}</div>
       <div className="setup-step">
@@ -324,7 +338,7 @@ function Main({ status, setStatus }: { status: Status; setStatus: (s: Status) =>
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(status.busy);
   const [toast, setToast] = useState<string | null>(null);
-  const feedEnd = useRef<HTMLDivElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const ready = isReady(status);
 
@@ -357,7 +371,10 @@ function Main({ status, setStatus }: { status: Status; setStatus: (s: Status) =>
     const d = events.done((done) => {
       updateRun((r) => ({ ...r, done: true, answer: done.answer ?? undefined, error: done.error ?? undefined }));
       setBusy(false);
-      api.status().then(setStatus);
+      api.status().then((s) => {
+        shownChat.current = s.current_chat; // just saved: already on screen
+        setStatus(s);
+      });
     });
     return () => {
       a.then((f) => f());
@@ -366,8 +383,11 @@ function Main({ status, setStatus }: { status: Status; setStatus: (s: Status) =>
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Keep the newest message in view. Scroll only the chat itself:
+  // scrollIntoView would also shift the whole window.
   useEffect(() => {
-    feedEnd.current?.scrollIntoView({ behavior: "smooth" });
+    const m = mainRef.current;
+    if (m) m.scrollTop = m.scrollHeight;
   }, [items]);
 
   const flash = (t: string) => {
@@ -375,10 +395,18 @@ function Main({ status, setStatus }: { status: Status; setStatus: (s: Status) =>
     setTimeout(() => setToast(null), 3500);
   };
 
-  // The saved chat for the open folder, as finished turns. Reloaded when the
-  // folder changes; kept while the model restarts.
+  // Show the open chat. `shownChat` is the chat the feed already shows, so
+  // the chat we just saved (new → its id) isn't reloaded, which would drop the
+  // tool activity of the answer that's on screen.
+  const shownChat = useRef<string | null | undefined>(undefined);
   useEffect(() => {
-    if (!status.workspace) return;
+    const id = status.current_chat;
+    if (id === shownChat.current) return;
+    shownChat.current = id;
+    if (!id) {
+      setItems([]);
+      return;
+    }
     api.history().then((turns) =>
       setItems(
         turns.flatMap((t): Item[] => [
@@ -387,7 +415,15 @@ function Main({ status, setStatus }: { status: Status; setStatus: (s: Status) =>
         ]),
       ),
     );
-  }, [status.workspace]);
+  }, [status.current_chat]);
+
+  const act = async (f: () => Promise<Status>) => {
+    try {
+      setStatus(await f());
+    } catch (e) {
+      flash(errText(e));
+    }
+  };
 
   const pickFolder = async () => {
     try {
@@ -426,6 +462,14 @@ function Main({ status, setStatus }: { status: Status; setStatus: (s: Status) =>
   };
 
   return (
+    <div className="shell">
+      <Sidebar
+        status={status}
+        busy={busy}
+        onNew={() => act(api.newChat)}
+        onOpen={(id) => act(() => api.openChat(id))}
+        onDelete={(id) => act(() => api.deleteChat(id))}
+      />
     <div className={`app ${ready ? "" : "setting-up"}`}>
       {/* Dragging the empty parts of the header moves the window (macOS: the title bar is overlaid). */}
       {ready ? (
@@ -447,15 +491,6 @@ function Main({ status, setStatus }: { status: Status; setStatus: (s: Status) =>
             ↶ Undo
           </button>
           <button
-            onClick={async () => {
-              await api.newChat();
-              setItems([]);
-            }}
-            disabled={busy}
-          >
-            New chat
-          </button>
-          <button
             className="small model"
             disabled={busy}
             title="Change the AI model (downloaded models are kept)"
@@ -468,7 +503,7 @@ function Main({ status, setStatus }: { status: Status; setStatus: (s: Status) =>
         <div className="drag-strip" data-tauri-drag-region />
       )}
 
-      <main>
+      <main ref={mainRef}>
         {!ready ? (
           <Onboarding status={status} setStatus={setStatus} />
         ) : (
@@ -505,7 +540,6 @@ function Main({ status, setStatus }: { status: Status; setStatus: (s: Status) =>
             )}
           </>
         )}
-        <div ref={feedEnd} />
       </main>
 
       {ready && (
@@ -536,7 +570,64 @@ function Main({ status, setStatus }: { status: Status; setStatus: (s: Status) =>
       )}
       {toast && <div className="toast">{toast}</div>}
     </div>
+    </div>
   );
+}
+
+/** Logo and name, New chat, and the saved chats, newest first. Always shown. */
+function Sidebar({
+  status,
+  busy,
+  onNew,
+  onOpen,
+  onDelete,
+}: {
+  status: Status;
+  busy: boolean;
+  onNew: () => void;
+  onOpen: (id: string) => void;
+  onDelete: (id: string) => void;
+}) {
+  const ready = isReady(status);
+  return (
+    <aside className="sidebar" data-tauri-drag-region>
+      <div className="brand" data-tauri-drag-region>
+        <img src="/logo.svg" alt="" />
+        <span>Monster</span>
+      </div>
+      <button className="new-chat" onClick={onNew} disabled={!ready || busy}>
+        <span aria-hidden="true">＋</span> New chat
+      </button>
+      <nav className="chats" aria-label="Chats">
+        {status.chats.length === 0 ? (
+          <p className="muted small empty-chats">{ready ? "Your chats will appear here." : "Chats appear here once you're set up."}</p>
+        ) : (
+          status.chats.map((c) => (
+            <div key={c.id} className={`chat-item ${c.id === status.current_chat ? "active" : ""}`}>
+              <button className="chat-open" onClick={() => onOpen(c.id)} disabled={busy} title={c.workspace ?? ""}>
+                <span className="chat-title">{c.title || "New chat"}</span>
+                <span className="muted small">{whenText(c.updated)}</span>
+              </button>
+              <button className="chat-delete" onClick={() => onDelete(c.id)} disabled={busy} aria-label={`Delete chat: ${c.title}`} title="Delete chat">
+                ×
+              </button>
+            </div>
+          ))
+        )}
+      </nav>
+    </aside>
+  );
+}
+
+/** "Today 14:05", "Yesterday", "3 Dec". */
+function whenText(secs: number): string {
+  const d = new Date(secs * 1000);
+  const now = new Date();
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(now) - day(d)) / 86400000);
+  if (diff === 0) return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (diff === 1) return "Yesterday";
+  return d.toLocaleDateString([], { day: "numeric", month: "short" });
 }
 
 function FolderIcon() {
