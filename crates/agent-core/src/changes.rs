@@ -102,7 +102,7 @@ impl ChangeLog {
         if change.delete {
             // The Trash / Recycle Bin, not a permanent delete: the user can
             // always get it back from Finder or Explorer, even without undo.
-            trash::delete(&change.abs)
+            move_to_trash(&change.abs)
                 .map_err(|e| anyhow::anyhow!("couldn't move {} to the Trash: {e}", change.path))?;
         } else {
             if let Some(parent) = change.abs.parent() {
@@ -138,6 +138,20 @@ impl ChangeLog {
     pub fn applied_count(&self) -> usize {
         self.applied.len()
     }
+}
+
+/// Move a file to the Trash / Recycle Bin. On macOS this uses NSFileManager
+/// directly: the trash crate's default asks Finder over Apple Events, which
+/// pops up an "allow Monster to control Finder" prompt and fails if denied.
+fn move_to_trash(path: &std::path::Path) -> Result<(), trash::Error> {
+    #[allow(unused_mut)]
+    let mut ctx = trash::TrashContext::default();
+    #[cfg(target_os = "macos")]
+    {
+        use trash::macos::{DeleteMethod, TrashContextExtMacos};
+        ctx.set_delete_method(DeleteMethod::NsFileManager);
+    }
+    ctx.delete(path)
 }
 
 pub(crate) fn read_if_exists(path: &std::path::Path) -> anyhow::Result<Option<String>> {
