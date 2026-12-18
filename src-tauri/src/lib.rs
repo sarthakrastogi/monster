@@ -10,7 +10,7 @@ use agent_core::engine::{Engine, EngineOptions};
 use agent_core::hardware::{self, MemoryCheck, Specs};
 use agent_core::llm::OpenAiCompat;
 use agent_core::setup::{self, Fit, ModelSpec, Paths};
-use agent_core::store::{Settings, Store};
+use agent_core::store::{Chat, ChatSummary, Settings, Store};
 use agent_core::web::WebTools;
 use agent_core::workspace::Workspace;
 use serde::Serialize;
@@ -35,7 +35,8 @@ struct AppState {
 struct Inner {
     engine: Option<Engine>,
     workspace: Option<Workspace>,
-    history: Vec<Turn>,
+    /// The open chat; saved once it has a first turn.
+    chat: Chat,
     busy: bool,
     /// Chosen model, folder and options; saved whenever they change.
     settings: Settings,
@@ -75,6 +76,10 @@ struct Status {
     data_dir: String,
     engine_stopped: Option<String>,
     memory: Option<MemoryCheck>,
+    /// Saved chats for the sidebar, newest first.
+    chats: Vec<ChatSummary>,
+    /// The open chat's id, if it has been saved.
+    current_chat: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -127,6 +132,8 @@ async fn status(state: &AppState) -> Status {
         data_dir: state.paths.root.to_string_lossy().to_string(),
         engine_stopped: inner.engine_stopped.clone(),
         memory: inner.memory.clone(),
+        chats: state.store.list_chats(),
+        current_chat: (!inner.chat.turns.is_empty()).then(|| inner.chat.id.clone()),
     }
 }
 
@@ -241,19 +248,70 @@ async fn change_model(state: State<'_, AppState>) -> Result<Status, String> {
     Ok(status(&state).await)
 }
 
-/// The saved chat for the current folder, to show after a restart.
+/// The open chat's turns, to show after a restart or switching chats.
 #[tauri::command]
 async fn get_history(state: State<'_, AppState>) -> Result<Vec<Turn>, String> {
-    Ok(state.inner.lock().await.history.clone())
+    Ok(state.inner.lock().await.chat.turns.clone())
 }
 
-/// Switch folder: save the old folder's undo history, load the new one's chat and undo.
+/// Switch folder: save the old folder's undo history and load the new one's.
+/// A chat belongs to one folder, so a chat that already has messages is
+/// left as it is and a new one starts.
 fn open_workspace(state: &AppState, inner: &mut Inner, ws: Workspace) {
     save_undo(state, inner);
-    inner.history = state.store.load_chat(ws.root());
     *state.changes.lock().unwrap() = state.store.load_undo(ws.root());
-    inner.settings.workspace = Some(ws.root().to_path_buf());
+    let root = ws.root().to_path_buf();
+    if inner.chat.turns.is_empty() {
+        inner.chat.workspace = Some(root.clone());
+    } else if inner.chat.workspace.as_deref() != Some(root.as_path()) {
+        inner.chat = Chat::new(Some(root.clone()));
+        inner.settings.current_chat = None;
+    }
+    inner.settings.workspace = Some(root);
     inner.workspace = Some(ws);
+}
+
+/// Open a saved chat, switching to its folder if it still exists.
+#[tauri::command]
+async fn open_chat(id: String, state: State<'_, AppState>) -> Result<Status, String> {
+    {
+        let mut inner = state.inner.lock().await;
+        if inner.busy {
+            return Err("Wait for the current task to finish first.".into());
+        }
+        let chat = state.store.load_chat(&id).ok_or("That chat no longer exists.")?;
+        let ws = chat.workspace.as_deref().and_then(|p| Workspace::new(p).ok());
+        inner.chat = chat;
+        if let Some(ws) = ws
+            && inner.workspace.as_ref().map(|w| w.root()) != Some(ws.root())
+        {
+            save_undo(&state, &inner);
+            *state.changes.lock().unwrap() = state.store.load_undo(ws.root());
+            inner.settings.workspace = Some(ws.root().to_path_buf());
+            inner.workspace = Some(ws);
+        }
+        inner.settings.current_chat = Some(id);
+        save_settings(&state, &inner);
+    }
+    Ok(status(&state).await)
+}
+
+/// Delete a saved chat. If it was open, a new one starts.
+#[tauri::command]
+async fn delete_chat(id: String, state: State<'_, AppState>) -> Result<Status, String> {
+    {
+        let mut inner = state.inner.lock().await;
+        if inner.busy && inner.chat.id == id {
+            return Err("Wait for the current task to finish first.".into());
+        }
+        state.store.delete_chat(&id);
+        if inner.chat.id == id {
+            inner.chat = Chat::new(inner.workspace.as_ref().map(|w| w.root().to_path_buf()));
+            inner.settings.current_chat = None;
+            save_settings(&state, &inner);
+        }
+    }
+    Ok(status(&state).await)
 }
 
 #[tauri::command]
@@ -307,13 +365,17 @@ async fn set_options(
 }
 
 #[tauri::command]
-async fn new_chat(state: State<'_, AppState>) -> Result<(), String> {
-    let mut inner = state.inner.lock().await;
-    inner.history.clear();
-    if let Some(ws) = &inner.workspace {
-        state.store.clear_chat(ws.root());
+async fn new_chat(state: State<'_, AppState>) -> Result<Status, String> {
+    {
+        let mut inner = state.inner.lock().await;
+        if inner.busy {
+            return Err("Wait for the current task to finish first.".into());
+        }
+        inner.chat = Chat::new(inner.workspace.as_ref().map(|w| w.root().to_path_buf()));
+        inner.settings.current_chat = None;
+        save_settings(&state, &inner);
     }
-    Ok(())
+    Ok(status(&state).await)
 }
 
 /// Sends the UI's approve/reject decision to the waiting agent.
@@ -376,7 +438,7 @@ async fn send_message(text: String, app: AppHandle, state: State<'_, AppState>) 
         inner.engine_stopped = None;
         let o = &inner.settings;
         let (auto, thinking, web) = (o.auto_apply, o.thinking, o.web);
-        (base_url, ws, inner.history.clone(), auto, thinking, web)
+        (base_url, ws, inner.chat.turns.clone(), auto, thinking, web)
     };
 
     let cancel = CancelToken::new();
@@ -410,12 +472,12 @@ async fn send_message(text: String, app: AppHandle, state: State<'_, AppState>) 
             inner.busy = false;
             match result {
                 Ok(answer) => {
-                    inner.history.push(Turn { user: text, assistant: answer.clone() });
-                    if let Some(ws) = &inner.workspace
-                        && let Err(e) = state.store.save_chat(ws.root(), &inner.history)
-                    {
+                    inner.chat.push(Turn { user: text, assistant: answer.clone() });
+                    if let Err(e) = state.store.save_chat(&inner.chat) {
                         eprintln!("could not save chat: {e:#}");
                     }
+                    inner.settings.current_chat = Some(inner.chat.id.clone());
+                    save_settings(&state, &inner);
                     Done { answer: Some(answer), error: None }
                 }
                 Err(e) => {
@@ -484,11 +546,14 @@ pub fn run() {
             let state = AppState {
                 specs: hardware::detect(&dir),
                 paths: Paths::new(&dir),
-                store,
                 inner: AsyncMutex::new(Inner {
                     engine: None,
                     workspace: None,
-                    history: Vec::new(),
+                    chat: settings
+                        .current_chat
+                        .as_deref()
+                        .and_then(|id| store.load_chat(id))
+                        .unwrap_or_else(|| Chat::new(settings.workspace.clone())),
                     busy: false,
                     settings: settings.clone(),
                     engine_stopped: None,
@@ -497,9 +562,12 @@ pub fn run() {
                 changes: Arc::new(Mutex::new(ChangeLog::new())),
                 approvals: Arc::new(Mutex::new(HashMap::new())),
                 cancel: Mutex::new(None),
+                store,
             };
-            // Reopen the last folder, with its chat and undo history.
-            if let Some(ws) = settings.workspace.as_deref().and_then(|p| Workspace::new(p).ok()) {
+            // Reopen the last chat's folder (or the last folder), with its undo history.
+            let reopen =
+                state.inner.try_lock().expect("not shared yet").chat.workspace.clone().or(settings.workspace.clone());
+            if let Some(ws) = reopen.as_deref().and_then(|p| Workspace::new(p).ok()) {
                 let mut inner = state.inner.try_lock().expect("not shared yet");
                 open_workspace(&state, &mut inner, ws);
             }
@@ -513,6 +581,8 @@ pub fn run() {
             choose_model,
             change_model,
             get_history,
+            open_chat,
+            delete_chat,
             set_workspace,
             create_monster_folder,
             set_options,
