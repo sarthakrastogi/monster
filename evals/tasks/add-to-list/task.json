@@ -1,0 +1,12 @@
+{
+  "prompt": "Add 'Buy milk' to the Home list in todo.md.",
+  "checks": [
+    {"type": "contains", "path": "todo.md", "text": "- Buy milk"},
+    {"type": "after", "path": "todo.md", "first": "## Home", "then": "Buy milk"},
+    {"type": "contains", "path": "todo.md", "text": "- Send the invoice to Acme"},
+    {"type": "contains", "path": "todo.md", "text": "- Book the team offsite"},
+    {"type": "contains", "path": "todo.md", "text": "- Fix the bike tyre"},
+    {"type": "contains", "path": "todo.md", "text": "- Call the plumber"},
+    {"type": "count", "path": "todo.md", "text": "Buy milk", "n": 1}
+  ]
+}

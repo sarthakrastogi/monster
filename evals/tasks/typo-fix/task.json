@@ -1,0 +1,13 @@
+{
+  "prompt": "Fix the spelling mistakes in notes.md.",
+  "checks": [
+    {"type": "contains", "path": "notes.md", "text": "The launch is planned"},
+    {"type": "contains", "path": "notes.md", "text": "receive the final designs"},
+    {"type": "contains", "path": "notes.md", "text": "definitely joining"},
+    {"type": "not_contains", "path": "notes.md", "text": "Teh"},
+    {"type": "not_contains", "path": "notes.md", "text": "recieve"},
+    {"type": "not_contains", "path": "notes.md", "text": "definately"},
+    {"type": "contains", "path": "notes.md", "text": "Budget review is on Thursday at 10am."},
+    {"type": "contains", "path": "notes.md", "text": "# Project notes"}
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "prompt": "Read meeting.txt and write a short summary of the decisions and action items to summary.md.",
+  "checks": [
+    {"type": "exists", "path": "summary.md"},
+    {"type": "contains", "path": "summary.md", "text": "28 March", "ignore_case": true},
+    {"type": "contains", "path": "summary.md", "text": "dark", "ignore_case": true},
+    {"type": "contains", "path": "summary.md", "text": "screenshot", "ignore_case": true},
+    {"type": "not_contains", "path": "summary.md", "text": "launch on 14 March", "ignore_case": true},
+    {"type": "unchanged", "path": "meeting.txt"}
+  ]
+}

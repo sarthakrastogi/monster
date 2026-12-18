@@ -1,0 +1,27 @@
+# Security Training
+
+- Ana will look into item 1 of the security training by next week.
+- Ana will look into item 2 of the security training by next week.
+- Sam will look into item 3 of the security training by next week.
+- Sam will look into item 4 of the security training by next week.
+- Ana will look into item 5 of the security training by next week.
+- Ana will look into item 6 of the security training by next week.
+- Jordan will look into item 7 of the security training by next week.
+- Ana will look into item 8 of the security training by next week.
+- Tomás will look into item 9 of the security training by next week.
+- Ana will look into item 10 of the security training by next week.
+- Chris will look into item 11 of the security training by next week.
+- Mei will look into item 12 of the security training by next week.
+- Jordan will look into item 13 of the security training by next week.
+- Ana will look into item 14 of the security training by next week.
+- Mei will look into item 15 of the security training by next week.
+- Ana will look into item 16 of the security training by next week.
+- Jordan will look into item 17 of the security training by next week.
+- Sam will look into item 18 of the security training by next week.
+- Mei will look into item 19 of the security training by next week.
+- Jordan will look into item 20 of the security training by next week.
+- Alex will look into item 21 of the security training by next week.
+- Tomás will look into item 22 of the security training by next week.
+- Sam will look into item 23 of the security training by next week.
+- Mei will look into item 24 of the security training by next week.
+- Sam will look into item 25 of the security training by next week.

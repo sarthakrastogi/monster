@@ -1,0 +1,14 @@
+Weekly sync - 3 March
+
+Attendees: Priya (product), Tom (engineering), Aisha (marketing)
+
+Priya: We need to agree the launch date. Engineering said end of March is realistic.
+Tom: Yes. If we freeze features this Friday we can launch on 14 March... actually no, let's say 28 March to be safe.
+Priya: OK, decision: launch on 28 March.
+Aisha: Marketing needs the final screenshots two weeks before launch.
+Priya: Tom, can you send screenshots by 14 March?
+Tom: Yes.
+Priya: Second decision: we are dropping the dark-mode feature from the first release.
+Aisha: Fine by me. I'll update the landing page copy.
+Tom: I'll also look into the login bug, but that's not a blocker.
+Priya: Great. Next sync is 10 March.

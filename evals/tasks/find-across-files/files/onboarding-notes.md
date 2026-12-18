@@ -1,0 +1,27 @@
+# Onboarding Notes
+
+- Jordan will look into item 1 of the onboarding notes by next week.
+- Jordan will look into item 2 of the onboarding notes by next week.
+- Tomás will look into item 3 of the onboarding notes by next week.
+- Jordan will look into item 4 of the onboarding notes by next week.
+- Mei will look into item 5 of the onboarding notes by next week.
+- Sam will look into item 6 of the onboarding notes by next week.
+- Sam will look into item 7 of the onboarding notes by next week.
+- Chris will look into item 8 of the onboarding notes by next week.
+- Mei will look into item 9 of the onboarding notes by next week.
+- Mei will look into item 10 of the onboarding notes by next week.
+- Mei will look into item 11 of the onboarding notes by next week.
+- Mei will look into item 12 of the onboarding notes by next week.
+- Jordan will look into item 13 of the onboarding notes by next week.
+- Sam will look into item 14 of the onboarding notes by next week.
+- Alex will look into item 15 of the onboarding notes by next week.
+- Sam will look into item 16 of the onboarding notes by next week.
+- Ana will look into item 17 of the onboarding notes by next week.
+- Jordan will look into item 18 of the onboarding notes by next week.
+- Ana will look into item 19 of the onboarding notes by next week.
+- Jordan will look into item 20 of the onboarding notes by next week.
+- Mei will look into item 21 of the onboarding notes by next week.
+- Chris will look into item 22 of the onboarding notes by next week.
+- Ana will look into item 23 of the onboarding notes by next week.
+- Alex will look into item 24 of the onboarding notes by next week.
+- Tomás will look into item 25 of the onboarding notes by next week.

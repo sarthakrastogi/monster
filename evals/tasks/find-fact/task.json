@@ -1,0 +1,8 @@
+{
+  "prompt": "Which file has the Q3 marketing budget, and how much is it? Don't change any files.",
+  "checks": [
+    {"type": "answer_contains", "any": ["42,000", "42000", "42k"]},
+    {"type": "answer_contains", "any": ["q3.md"]},
+    {"type": "no_changes"}
+  ]
+}
