@@ -1,4 +1,4 @@
-//! Core of Monster: everything except the window.
+//! Core of Monstera: everything except the window.
 //!
 //! - [`workspace`]: the folder sandbox every file path goes through
 //! - [`tools`]: the tools the model can call

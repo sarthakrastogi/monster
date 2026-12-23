@@ -94,7 +94,7 @@ export const api = {
   changeModel: () => invoke<Status>("change_model"),
   history: () => invoke<Turn[]>("get_history"),
   setWorkspace: (path: string) => invoke<Status>("set_workspace", { path }),
-  createMonsterFolder: () => invoke<Status>("create_monster_folder"),
+  createMonsteraFolder: () => invoke<Status>("create_monstera_folder"),
   setOptions: (autoApply: boolean, thinking: boolean, web: boolean) =>
     invoke<Status>("set_options", { autoApply, thinking, web }),
   newChat: () => invoke<Status>("new_chat"),

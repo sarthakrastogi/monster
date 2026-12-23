@@ -3,7 +3,7 @@ name = "agent-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Agent loop, tools, workspace sandbox and local engine management for Monster"
+description = "Agent loop, tools, workspace sandbox and local engine management for Monstera"
 
 [dependencies]
 anyhow.workspace = true

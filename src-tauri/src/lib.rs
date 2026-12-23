@@ -328,12 +328,12 @@ async fn set_workspace(path: String, state: State<'_, AppState>) -> Result<Statu
     Ok(status(&state).await)
 }
 
-/// Make (or reuse) a "Monster" folder in Downloads and work in it, for
+/// Make (or reuse) a "Monstera" folder in Downloads and work in it, for
 /// people who don't want to pick an existing folder.
 #[tauri::command]
-async fn create_monster_folder(app: AppHandle, state: State<'_, AppState>) -> Result<Status, String> {
+async fn create_monstera_folder(app: AppHandle, state: State<'_, AppState>) -> Result<Status, String> {
     let base = app.path().download_dir().or_else(|_| app.path().home_dir()).map_err(|e| e.to_string())?;
-    let dir = base.join("Monster");
+    let dir = base.join("Monstera");
     std::fs::create_dir_all(&dir).map_err(|e| format!("Couldn't create {}: {e}", dir.display()))?;
     let ws = Workspace::new(&dir).map_err(|e| format!("Can't use that folder: {e}"))?;
     {
@@ -584,7 +584,7 @@ pub fn run() {
             open_chat,
             delete_chat,
             set_workspace,
-            create_monster_folder,
+            create_monstera_folder,
             set_options,
             new_chat,
             send_message,

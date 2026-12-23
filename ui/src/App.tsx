@@ -45,7 +45,7 @@ const INTRO_USER = `I want a local AI assistant that:
 2. Works with my files and the web
 3. Keeps everything private`;
 
-const INTRO_MONSTER = `1. Just download an AI model below
+const INTRO_MONSTERA = `1. Just download an AI model below
 2. Select a folder for it to work in
 3. You'll be all set!`;
 
@@ -55,7 +55,7 @@ function Onboarding({ status, setStatus }: { status: Status; setStatus: (s: Stat
     <div className="onboarding">
       <div className="brand-hero">
         <img src="/logo.svg" alt="" />
-        <h1>Monster</h1>
+        <h1>Monstera</h1>
         <p className="tagline">An AI assistant that lives on your computer</p>
         <div className="features">
           {["Writes and edits your files", "Reads Word and PDF", "Finds things in your folder", "Looks things up on the web", "Private: nothing leaves your computer"].map(
@@ -68,7 +68,7 @@ function Onboarding({ status, setStatus }: { status: Status; setStatus: (s: Stat
         </div>
       </div>
       <div className="bubble user">{INTRO_USER}</div>
-      <div className="bubble assistant">{INTRO_MONSTER}</div>
+      <div className="bubble assistant">{INTRO_MONSTERA}</div>
       <div className="setup-step">
         {!status.platform_supported ? (
           <p className="muted">
@@ -296,7 +296,7 @@ function LoadStep({ status, setStatus }: { status: Status; setStatus: (s: Status
   );
 }
 
-/** Step 2: where Monster may work. */
+/** Step 2: where Monstera may work. */
 function FolderStep({ setStatus }: { setStatus: (s: Status) => void }) {
   const [error, setError] = useState<string | null>(null);
   const run = async (f: () => Promise<Status | null>) => {
@@ -311,12 +311,12 @@ function FolderStep({ setStatus }: { setStatus: (s: Status) => void }) {
   return (
     <div className="folder-step">
       <div className="hero">Pick a folder to begin</div>
-      <p className="muted">Monster can only see and change files inside the folder you choose.</p>
+      <p className="muted">Monstera can only see and change files inside the folder you choose.</p>
       <button className="primary big" onClick={() => run(async () => ((await chooseFolder()) ? api.status() : null))}>
         <FolderIcon /> Choose a folder
       </button>
-      <button className="link" onClick={() => run(() => api.createMonsterFolder())}>
-        or create a new “Monster” folder in Downloads
+      <button className="link" onClick={() => run(() => api.createMonsteraFolder())}>
+        or create a new “Monstera” folder in Downloads
       </button>
       {error && <p className="error">{error}</p>}
     </div>
@@ -325,7 +325,7 @@ function FolderStep({ setStatus }: { setStatus: (s: Status) => void }) {
 
 /** Opens the system folder picker and switches to the chosen folder. */
 async function chooseFolder(): Promise<boolean> {
-  const dir = await open({ directory: true, multiple: false, title: "Choose a folder Monster may work in" });
+  const dir = await open({ directory: true, multiple: false, title: "Choose a folder Monstera may work in" });
   if (typeof dir !== "string") return false;
   await api.setWorkspace(dir);
   return true;
@@ -593,7 +593,7 @@ function Sidebar({
     <aside className="sidebar" data-tauri-drag-region>
       <div className="brand" data-tauri-drag-region>
         <img src="/logo.svg" alt="" />
-        <span>Monster</span>
+        <span>Monstera</span>
       </div>
       <button className="new-chat" onClick={onNew} disabled={!ready || busy}>
         <span aria-hidden="true">＋</span> New chat

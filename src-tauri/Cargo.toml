@@ -1,12 +1,12 @@
 [package]
-name = "monster"
+name = "monstera"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "A local AI assistant that works on your files"
 
 [lib]
-name = "monster_lib"
+name = "monstera_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

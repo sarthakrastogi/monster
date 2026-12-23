@@ -350,7 +350,7 @@ pub async fn download(url: &str, dest: &Path, sha256: &str, size: u64, progress:
     }
 
     if have < size {
-        let http = reqwest::Client::builder().user_agent("monster").build()?;
+        let http = reqwest::Client::builder().user_agent("monstera").build()?;
         let mut req = http.get(url);
         if have > 0 {
             req = req.header(reqwest::header::RANGE, format!("bytes={have}-"));

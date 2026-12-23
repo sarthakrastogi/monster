@@ -142,7 +142,7 @@ impl ChangeLog {
 
 /// Move a file to the Trash / Recycle Bin. On macOS this uses NSFileManager
 /// directly: the trash crate's default asks Finder over Apple Events, which
-/// pops up an "allow Monster to control Finder" prompt and fails if denied.
+/// pops up an "allow Monstera to control Finder" prompt and fails if denied.
 fn move_to_trash(path: &std::path::Path) -> Result<(), trash::Error> {
     #[allow(unused_mut)]
     let mut ctx = trash::TrashContext::default();
